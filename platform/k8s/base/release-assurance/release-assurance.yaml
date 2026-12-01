@@ -1,0 +1,132 @@
+# The release-assurance Java application and its co-deployed inference sidecar (ADR-005). The sidecar is reached
+# over the pod's loopback only; its port is not in the Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-assurance
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: release-assurance
+    app.kubernetes.io/part-of: release-assurance
+    app.kubernetes.io/component: release-assurance
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: release-assurance
+      app.kubernetes.io/component: release-assurance
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: release-assurance
+        app.kubernetes.io/part-of: release-assurance
+        app.kubernetes.io/component: release-assurance
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: release-assurance
+          image: autoreliance/release-assurance:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: AUTORELIANCE_DB_RELEASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: release-db
+                  key: url
+            - name: AUTORELIANCE_DB_RELEASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: release-db
+                  key: password
+            - name: JAVA_TOOL_OPTIONS
+              value: -Djava.io.tmpdir=/tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              memory: 768Mi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/release-assurance/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/release-assurance/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        - name: inference-sidecar
+          image: autoreliance/release-assurance-sidecar:0.1.0
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/release-assurance/internal/sidecar-health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/release-assurance/internal/sidecar-health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-assurance
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: release-assurance
+    app.kubernetes.io/part-of: release-assurance
+    app.kubernetes.io/component: release-assurance
+spec:
+  selector:
+    app.kubernetes.io/part-of: release-assurance
+    app.kubernetes.io/component: release-assurance
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: data-readiness-api
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: data-readiness-api
+    app.kubernetes.io/part-of: data-platform
+    app.kubernetes.io/component: data-readiness-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: data-platform
+      app.kubernetes.io/component: data-readiness-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: data-readiness-api
+        app.kubernetes.io/part-of: data-platform
+        app.kubernetes.io/component: data-readiness-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: data-readiness-api
+          image: autoreliance/data-readiness:0.1.0
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/data-readiness/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/data-readiness/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-readiness-api
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: data-readiness-api
+    app.kubernetes.io/part-of: data-platform
+    app.kubernetes.io/component: data-readiness-api
+spec:
+  selector:
+    app.kubernetes.io/part-of: data-platform
+    app.kubernetes.io/component: data-readiness-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

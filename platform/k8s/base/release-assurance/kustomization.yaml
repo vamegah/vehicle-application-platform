@@ -1,0 +1,5 @@
+# Deployable release-assurance (ADR-005): Java application plus inference sidecar container.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - release-assurance.yaml

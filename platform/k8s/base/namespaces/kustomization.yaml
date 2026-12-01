@@ -1,0 +1,5 @@
+# Namespaces (task 1.6): the platform workloads in autoreliance, the api-gateway in autoreliance-gateway.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
