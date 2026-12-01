@@ -1,0 +1,52 @@
+name: client-drift
+
+# Task 2.7 (Req 14.7). On every change to the OpenAPI contracts, the client registry, the generator pins, or the
+# generated output: regenerate the clients of contracts/clients.yaml (openapi-typescript 7.13.0, openapi-generator-cli
+# 2.44.0 with generator jar 7.28.0, all pinned in DEPENDENCIES.lock.md) and fail, naming the stale client and files,
+# on any difference from the committed output. Then run the runner tests (edit without regenerating fails;
+# regenerating passes).
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "contracts/openapi/**"
+      - "contracts/clients.yaml"
+      - "contracts/openapitools.json"
+      - "contracts/package.json"
+      - "contracts/package-lock.json"
+      - "contracts/tools/generate_clients.py"
+      - "contracts/tests/test_client_drift.py"
+      - "apps/web/lib/api/**"
+      - "services/release-assurance/src/main/java/com/autoreliance/releaseassurance/sidecar/client/**"
+      - ".github/workflows/client-drift.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.16"
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24.22.3"
+      - name: Install pinned contract tooling and test requirements
+        run: |
+          python -m pip install -r contracts/tests/requirements.txt
+          cd contracts && npm ci --no-audit --no-fund
+      - name: Generated clients are up to date
+        run: python contracts/tools/generate_clients.py --check
+      - name: Drift runner and workflow tests
+        run: python -m unittest discover -s contracts/tests -p "test_client_drift.py" -v

@@ -148,9 +148,10 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - Tests: a CI-runner test with three fixture branches (field removal, package rename, new `v2` package) asserting fail, fail, pass; a workflow test asserting the path filter covers `contracts/proto/**` and the `buf` version matches the ledger.
     - _Requirements: 14.6, 13.11, 14.4_
 
-  - [ ] 2.7 Add the OpenAPI generated-client drift check to CI
+  - [x] 2.7 Add the OpenAPI generated-client drift check to CI
     - Add a generation script and CI job that, on any change under `contracts/openapi/`, regenerates the Java and Python clients with openapi-generator-cli (generator jar version pinned in `openapitools.json`) and the TypeScript client for `apps/web` with openapi-typescript, then fails on any `git diff` against the committed generated output. Generated clients are committed under a documented path in each consuming module.
     - Acceptance: the job runs on every `contracts/openapi/` change; it passes on the clean tree; editing an OpenAPI file without regenerating makes the job fail and name the stale client; tool versions come from the ledger.
+    - Delivered (decided by the user on 2026-12-01): `contracts/clients.yaml` lists the clients that have a consumer: `web-gateway` (openapi-typescript, `apps/web/lib/api/gateway.d.ts`) and `release-assurance-sidecar` (Java `native` with Jackson 3, package `com.autoreliance.releaseassurance.sidecar.client` in `release-assurance`). The `legacy-integration` admin layout-cache client is added by task 7.15 (restricted to `getLayoutCache`, task 7.18). No Python client exists until a Python component calls a contracted HTTP API. The generators are pinned in `contracts/package.json`; Java clients are generated from a Redocly bundle. `contracts/tools/generate_clients.py` writes or `--check`s them; CI: `.github/workflows/client-drift.yml`.
     - Tests: a CI-runner test that edits a path in `contracts/openapi/gateway.yaml` without regenerating and asserts failure, then regenerates and asserts pass; a workflow test asserting the path filter covers `contracts/openapi/**` and the tool versions match the ledger. Dependency gate: exact pins and ledger rows.
     - _Requirements: 14.7, 14.4, 26.4_
 
