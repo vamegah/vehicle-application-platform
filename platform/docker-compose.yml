@@ -278,6 +278,9 @@ services:
     build:
       context: ..
       dockerfile: platform/deployables/data-platform/Dockerfile.data-readiness
+    environment:
+      # Task 1.7: data-readiness receives only the broker connection string, read from Vault (task 4.4).
+      AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker
     ports:
       - "127.0.0.1:8100:8000"
     healthcheck:
@@ -406,6 +409,9 @@ services:
     build:
       context: ..
       dockerfile: platform/deployables/api-gateway/Dockerfile
+    environment:
+      # Task 1.7: api-gateway receives only the cache connection string, read from Vault (task 4.4).
+      AUTORELIANCE_REDIS_CACHE_VAULT_PATH: kv/platform/redis/cache
     ports:
       - "127.0.0.1:8106:8080"
     healthcheck:

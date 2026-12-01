@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import unittest
 import urllib.error
@@ -330,6 +331,23 @@ class ComposeSmoke(unittest.TestCase):
                 data = body["data"]["data"]
                 self.assertEqual((data["username"], data["password"], data["host"], data["database"]),
                                  (role, self.pg_secret(role), "postgres", "autoreliance"))
+
+    # --------------------------------------------------------------------------------------- Redis (task 1.7)
+
+    def test_21_local_redis_reports_noeviction(self):
+        # REDISCLI_AUTH comes from the container's own environment: never on a command line.
+        proc = compose("exec", "-T", "redis", "sh", "-c", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli CONFIG GET maxmemory-policy')
+        self.assertEqual(proc.stdout.split(), ["maxmemory-policy", "noeviction"])
+
+    def test_22_topology_check_passes_in_dev_and_fails_in_production_on_one_instance(self):
+        script = PLATFORM / "scripts" / "check-redis-topology.py"
+        env = {**os.environ, "VAULT_TOKEN": self.env["VAULT_DEV_ROOT_TOKEN"]}
+        run = lambda profile: subprocess.run([sys.executable, str(script), "--profile", profile, "--vault-addr", VAULT],
+                                             capture_output=True, text=True, env=env)
+        dev, prod = run("dev"), run("production")
+        self.assertEqual(dev.returncode, 0, dev.stdout + dev.stderr)
+        self.assertEqual(prod.returncode, 1, "the one local Redis must fail the production profile")
+        self.assertNotIn(self.env["REDIS_PASSWORD"], dev.stdout + dev.stderr + prod.stdout + prod.stderr)
 
     # --------------------------------------------------------------------------------------- deployables (task 1.6)
 

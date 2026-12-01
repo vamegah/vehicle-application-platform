@@ -183,6 +183,20 @@ class Services(unittest.TestCase):
         self.assertIn("--maxmemory-policy noeviction", self.svc["redis"])
         self.assertIn("--maxmemory ", self.svc["redis"])
 
+    def test_exactly_one_local_redis(self):
+        # Task 1.7 (ADR-002): one local instance; the broker and cache are DB 0 and DB 1 on it.
+        redis = [n for n, b in self.svc.items() if re.search(r"image:\s*redis:", b)]
+        self.assertEqual(redis, ["redis"])
+
+    def test_only_data_readiness_gets_the_broker_and_only_the_gateway_gets_the_cache(self):
+        for name, block in self.svc.items():
+            with self.subTest(service=name):
+                broker = "AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker" in block
+                cache = "AUTORELIANCE_REDIS_CACHE_VAULT_PATH: kv/platform/redis/cache" in block
+                self.assertEqual(broker, name == "data-readiness-api")
+                self.assertEqual(cache, name == "api-gateway")
+                self.assertNotRegex(block, r"rediss?://", "connection strings live in Vault only")
+
     def test_vault_redacts_dev_credentials_from_its_log(self):
         self.assertIn("Root Token:", self.svc["vault"])
         self.assertIn("[redacted]", self.svc["vault"])

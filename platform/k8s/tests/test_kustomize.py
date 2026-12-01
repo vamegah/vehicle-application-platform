@@ -80,7 +80,7 @@ class Rendering(unittest.TestCase):
         for overlay, docs in self.rendered.items():
             with self.subTest(overlay=overlay):
                 parts = {d["metadata"]["labels"]["app.kubernetes.io/part-of"] for d in docs if d.get("kind") == "Deployment"}
-                self.assertEqual(parts, set(DEPLOYABLES))
+                self.assertEqual(parts, set(DEPLOYABLES) | {"redis"})
                 names = set(by_kind(docs, "Deployment"))
                 self.assertTrue(DATA_PLATFORM_WORKLOADS <= names)
 
@@ -158,6 +158,89 @@ class Rendering(unittest.TestCase):
             self.assertEqual(gateway["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"], "api-gateway")
 
 
+LEDGER = REPO / "DEPENDENCIES.lock.md"
+DATA_READINESS_WORKLOADS = ("data-readiness-api", "data-readiness-consumer", "data-readiness-worker", "data-readiness-beat")
+
+
+def redis_conf(docs: list[dict], name: str) -> dict[str, str]:
+    text = by_kind(docs, "ConfigMap")[f"{name}-config"]["data"]["redis.conf"]
+    conf = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            key, _, value = line.partition(" ")
+            conf[key] = value.strip()
+    return conf
+
+
+def env_names(deployment: dict) -> dict[str, str]:
+    return {e["name"]: e.get("value") for c in deployment["spec"]["template"]["spec"]["containers"] for e in c.get("env", [])}
+
+
+class RedisTopology(unittest.TestCase):
+    """Task 1.7 (ADR-002, Req 27.1 to 27.4): two Redis instances with opposite eviction, own ACL users, Vault wiring."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rendered = {o: render(K8S / "overlays" / o) for o in OVERLAYS}
+
+    def test_two_redis_deployments_with_opposite_eviction_policies(self):
+        for overlay, docs in self.rendered.items():
+            with self.subTest(overlay=overlay):
+                broker, cache = redis_conf(docs, "redis-broker"), redis_conf(docs, "redis-cache")
+                self.assertEqual(broker["maxmemory-policy"], "noeviction")
+                self.assertEqual(broker["appendonly"], "yes")
+                self.assertEqual(cache["maxmemory-policy"], "allkeys-lru")
+                self.assertEqual(cache["appendonly"], "no")
+                for conf in (broker, cache):
+                    self.assertRegex(conf["maxmemory"], r"^\d+(mb|gb)$")
+                deployments = by_kind(docs, "Deployment")
+                self.assertTrue({"redis-broker", "redis-cache"} <= set(deployments))
+                self.assertEqual(by_kind(docs, "PersistentVolumeClaim").keys(), {"redis-broker-data"})
+
+    def test_each_instance_has_its_own_acl_secret_and_service(self):
+        for overlay, docs in self.rendered.items():
+            deployments, services = by_kind(docs, "Deployment"), by_kind(docs, "Service")
+            for name in ("redis-broker", "redis-cache"):
+                with self.subTest(overlay=overlay, instance=name):
+                    self.assertEqual(redis_conf(docs, name)["aclfile"], "/etc/redis/acl/users.acl")
+                    volumes = {v["name"]: v for v in deployments[name]["spec"]["template"]["spec"]["volumes"]}
+                    self.assertEqual(volumes["acl"]["secret"]["secretName"], f"{name}-acl")
+                    self.assertEqual(services[name]["spec"]["ports"][0]["port"], 6379)
+            self.assertNotIn("Secret", {d["kind"] for d in docs}, "no Secret is committed; Vault provisions them")
+
+    def test_redis_image_is_the_ledger_pin(self):
+        rows = LEDGER.read_text(encoding="utf-8")
+        for overlay, docs in self.rendered.items():
+            for name in ("redis-broker", "redis-cache"):
+                image = by_kind(docs, "Deployment")[name]["spec"]["template"]["spec"]["containers"][0]["image"]
+                with self.subTest(overlay=overlay, instance=name):
+                    self.assertRegex(image, r"^redis:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
+                    self.assertIn(f"`{image}`", rows)
+
+    def test_data_readiness_gets_only_the_broker_and_the_gateway_only_the_cache(self):
+        for overlay, docs in self.rendered.items():
+            deployments = by_kind(docs, "Deployment")
+            for name in DATA_READINESS_WORKLOADS:
+                with self.subTest(overlay=overlay, workload=name):
+                    env = env_names(deployments[name])
+                    self.assertEqual(env.get("AUTORELIANCE_REDIS_BROKER_VAULT_PATH"), "kv/platform/redis/broker")
+                    self.assertNotIn("AUTORELIANCE_REDIS_CACHE_VAULT_PATH", env)
+            env = env_names(deployments["api-gateway"])
+            self.assertEqual(env.get("AUTORELIANCE_REDIS_CACHE_VAULT_PATH"), "kv/platform/redis/cache")
+            self.assertNotIn("AUTORELIANCE_REDIS_BROKER_VAULT_PATH", env)
+            others = set(deployments) - set(DATA_READINESS_WORKLOADS) - {"api-gateway"}
+            for name in others:
+                with self.subTest(overlay=overlay, workload=name):
+                    self.assertFalse([k for k in env_names(deployments[name]) if "REDIS" in k])
+
+    def test_no_connection_string_in_rendered_output(self):
+        for overlay in OVERLAYS:
+            with self.subTest(overlay=overlay):
+                text = yaml.safe_dump_all(self.rendered[overlay])
+                self.assertNotRegex(text, r"rediss?://")
+
+
 class OverlayLint(unittest.TestCase):
     def overlay_files(self) -> list[Path]:
         return sorted(p for o in OVERLAYS for p in (K8S / "overlays" / o).rglob("*") if p.is_file())
@@ -189,7 +272,7 @@ class OverlayLint(unittest.TestCase):
 
     def test_base_has_one_directory_per_deployable(self):
         dirs = {p.name for p in (K8S / "base").iterdir() if p.is_dir()}
-        self.assertEqual(dirs, set(DEPLOYABLES) | {"namespaces"})
+        self.assertEqual(dirs, set(DEPLOYABLES) | {"namespaces", "redis-broker", "redis-cache"})
         self.assertIn("networkpolicy-admin-cache.yaml",
                       yaml.safe_load((K8S / "base/data-platform/kustomization.yaml").read_text(encoding="utf-8"))["resources"])
 
