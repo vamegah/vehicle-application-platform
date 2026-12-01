@@ -5,7 +5,9 @@ name: kubernetes
 # and the admin-cache NetworkPolicy. The live NetworkPolicy enforcement check is in task 7.15.
 
 on:
+  # Task 2.5: push runs only on main; branches run once, through pull_request.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

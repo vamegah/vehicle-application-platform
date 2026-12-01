@@ -6,7 +6,9 @@ name: build
 # repository layout, toolchain, and Jackson 3 checks. Toolchain versions come from DEPENDENCIES.lock.md.
 
 on:
+  # Task 2.5: push runs only on main; branches run once, through pull_request.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

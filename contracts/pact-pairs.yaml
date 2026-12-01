@@ -1,0 +1,36 @@
+# Synchronous context pairs that need Pact contract tests (task 2.5, Req 14.x; decided by the user on 2026-12-01).
+#
+# Each pair names the task that implements it. contracts/tools/check_pact_pairs.py (CI job `pact-pairs`) fails when
+# that task is marked done in tasks.md but no consumer or provider test matches the globs below. The Pact tests run
+# in the `build` job with every other module test.
+#
+# Not a pair: data-readiness and legacy-integration exchange data through Kafka only (ADR-008, ADR-024). The one
+# synchronous call between them, the read-only /admin/v1/layout-cache/{tenantId} read, is covered by the read-back
+# and denial tests of tasks 7.15 and 7.17, not by Pact.
+# Not a pair: release-assurance and its inference sidecar are one bounded context.
+# The configuration-assurance to integration-intelligence pair is gRPC: the Pact protobuf plugin is decided by task 10.6.
+pairs:
+  - name: configuration-assurance -> integration-intelligence (graph facts, gRPC autoreliance.integration.v1)
+    task: "10.6"
+    consumer: services/configuration-assurance/src/test/**/*GraphFacts*Pact*Test.java
+    provider: services/integration-intelligence/src/test/**/*GraphFacts*Pact*Test.java
+  - name: api-gateway -> data-readiness (REST)
+    task: "15.3"
+    consumer: services/api-gateway/src/test/**/*DataReadiness*Pact*Test.java
+    provider: services/data-readiness/tests/**/test_*pact*.py
+  - name: api-gateway -> legacy-integration (REST, including the /admin/v1/layout read-back)
+    task: "15.3"
+    consumer: services/api-gateway/src/test/**/*LegacyIntegration*Pact*Test.java
+    provider: services/legacy-integration/src/test/**/*Pact*Test.java
+  - name: api-gateway -> integration-intelligence (REST)
+    task: "15.3"
+    consumer: services/api-gateway/src/test/**/*IntegrationIntelligence*Pact*Test.java
+    provider: services/integration-intelligence/src/test/**/*Pact*Test.java
+  - name: api-gateway -> configuration-assurance (REST)
+    task: "15.3"
+    consumer: services/api-gateway/src/test/**/*ConfigurationAssurance*Pact*Test.java
+    provider: services/configuration-assurance/src/test/**/*Pact*Test.java
+  - name: api-gateway -> release-assurance (REST)
+    task: "15.3"
+    consumer: services/api-gateway/src/test/**/*ReleaseAssurance*Pact*Test.java
+    provider: services/release-assurance/src/test/**/*Pact*Test.java

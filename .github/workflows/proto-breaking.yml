@@ -13,6 +13,7 @@ on:
       - "contracts/tools/check_proto.py"
       - ".github/workflows/proto-breaking.yml"
   push:
+    branches: [main]
     paths:
       - "contracts/proto/**"
       - "buf.yaml"
