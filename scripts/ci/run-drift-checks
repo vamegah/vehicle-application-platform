@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Drift-check runner (task 2.5): proves each CI contract check passes on the clean tree and fails on injected drift.
+
+    python scripts/ci/run-drift-checks                # every fixture
+    python scripts/ci/run-drift-checks --only proto-field-removed --only loose-dependency
+    python scripts/ci/run-drift-checks --list
+
+For each fixture it copies the repository (tracked and untracked, non-ignored files) into a temporary git repository
+whose `main` branch is the clean state, applies one drift, runs only the check that must catch it, and requires
+(1) a failing exit code and (2) output that names the diverging contract file and element. The `clean` run executes
+every check on the unmodified copy and requires all of them to pass.
+
+Needs: the interpreter running this script with contracts/tests/requirements.txt (PyYAML, jsonschema), BUF (buf
+1.75.0) and KUBECTL (kubectl) in the environment or on PATH, and git. A missing tool fails the run; nothing skips.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+PY = sys.executable
+
+
+# --------------------------------------------------------------------------------------------- helpers
+
+def unittest_cmd(pattern: str, *names: str) -> list[str]:
+    cmd = [PY, "-m", "unittest", "discover", "-s", "contracts/tests", "-p", pattern]
+    for n in names:
+        cmd += ["-k", n]
+    return cmd
+
+
+def load(root: Path, rel: str):
+    return yaml.safe_load((root / rel).read_text(encoding="utf-8"))
+
+
+def dump(root: Path, rel: str, doc) -> None:
+    (root / rel).write_text(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=200), encoding="utf-8")
+
+
+def walk(node, fn) -> bool:
+    """Depth-first; fn(dict) returns True to stop."""
+    if isinstance(node, dict):
+        if fn(node):
+            return True
+        return any(walk(v, fn) for v in node.values())
+    if isinstance(node, list):
+        return any(walk(v, fn) for v in node)
+    return False
+
+
+def replace_text(root: Path, rel: str, old: str, new: str, count: int = 1) -> None:
+    p = root / rel
+    text = p.read_text(encoding="utf-8")
+    if old not in text:
+        raise RuntimeError(f"fixture anchor not found in {rel}: {old[:60]!r}")
+    p.write_text(text.replace(old, new, count), encoding="utf-8")
+
+
+def add_channel(root: Path, rel: str, key: str, address: str) -> None:
+    doc = load(root, rel)
+    doc.setdefault("channels", {})[key] = {"address": address, "description": "drift fixture",
+                                           "messages": {"Drift": {"payload": {"type": "object"}}}}
+    dump(root, rel, doc)
+
+
+# --------------------------------------------------------------------------------------------- mutations
+
+def m_asyncapi_event_type(root: Path) -> None:
+    # The envelope's eventType must equal the topic name.
+    replace_text(root, "contracts/asyncapi/release.risk.scored.yaml", "const: release.risk.scored", "const: release.risk.computed")
+
+
+def m_openapi_offset(root: Path) -> None:
+    rel = "contracts/openapi/legacy-integration.yaml"
+    doc = load(root, rel)
+    for path, item in doc["paths"].items():
+        if isinstance(item, dict) and "get" in item:
+            item["get"].setdefault("parameters", []).append(
+                {"name": "offset", "in": "query", "required": False, "schema": {"type": "integer"}})
+            break
+    dump(root, rel, doc)
+
+
+def m_proto_field(root: Path) -> None:
+    rel = "contracts/proto/configuration-assurance/config_validation.proto"
+    text = (root / rel).read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if re.match(r"^\s+(string|bool|int32|int64|uint32|uint64|bytes|double)\s+\w+\s*=\s*\d+;", line) and "tenant_id" not in line:
+            del lines[i]
+            (root / rel).write_text("".join(lines), encoding="utf-8")
+            return
+    raise RuntimeError("no scalar field to remove in config_validation.proto")
+
+
+def m_incompatible_schema(root: Path) -> None:
+    rel = "contracts/asyncapi/release.risk.scored.yaml"
+    doc = load(root, rel)
+    removed = []
+
+    def drop(node):
+        props = node.get("properties")
+        if isinstance(props, dict) and "scoringVersion" in props:
+            del props["scoringVersion"]
+            node["required"] = [r for r in node.get("required", []) if r != "scoringVersion"]
+            removed.append(True)
+            return True
+        return False
+
+    walk(doc, drop)
+    if not removed:
+        raise RuntimeError("scoringVersion not found in release.risk.scored.yaml")
+    dump(root, rel, doc)
+
+
+def m_risk_receive(root: Path) -> None:
+    rel = "contracts/asyncapi/release.risk.scored.yaml"
+    doc = load(root, rel)
+    doc["operations"]["consumeReleaseRiskScored"] = {
+        "action": "receive", "summary": "drift fixture",
+        "channel": {"$ref": "#/channels/releaseRiskScored"},
+        "messages": [{"$ref": "#/channels/releaseRiskScored/messages/ReleaseRiskScored"}],
+        "x-owner-context": "release-assurance", "x-consumer-group": "release-assurance-drift"}
+    dump(root, rel, doc)
+
+
+def m_extraction_requested(root: Path) -> None:
+    add_channel(root, "contracts/asyncapi/legacy-integration.yaml", "documentExtractionRequested", "document.extraction.requested")
+
+
+def m_source_record_extracted(root: Path) -> None:
+    add_channel(root, "contracts/asyncapi/legacy-integration.yaml", "sourceRecordExtracted", "source.record.extracted")
+
+
+def m_http_server(root: Path) -> None:
+    rel = "contracts/openapi/legacy-integration.yaml"
+    doc = load(root, rel)
+    doc.setdefault("servers", []).append({"url": "http://data-readiness.autoreliance.svc:8000", "description": "drift fixture"})
+    dump(root, rel, doc)
+
+
+def m_four_segment(root: Path) -> None:
+    add_channel(root, "contracts/asyncapi/integration-intelligence.yaml", "firmwareBuildCommitted", "firmware.change.build.committed")
+
+
+def m_shared_erp_schema(root: Path) -> None:
+    master = load(root, "contracts/asyncapi/erp.masterdata.changed.yaml")
+    name = next(iter(master["components"]["schemas"]))
+    rel = "contracts/asyncapi/erp.purchaseorder.updated.yaml"
+    doc = load(root, rel)
+    doc["components"]["schemas"]["SharedFromMasterdata"] = {"$ref": f"./erp.masterdata.changed.yaml#/components/schemas/{name}"}
+    dump(root, rel, doc)
+
+
+def _envelope(root: Path, rel: str, change: Callable[[dict], None]) -> None:
+    doc = load(root, rel)
+    hit = []
+
+    def find(node):
+        props = node.get("properties")
+        if isinstance(props, dict) and {"sourceSystem", "naturalKey", "contentHash", "extractedAt"} <= set(props):
+            change(node)
+            hit.append(True)
+            return True
+        return False
+
+    walk(doc, find)
+    if not hit:
+        raise RuntimeError(f"no source-ingestion envelope in {rel}")
+    dump(root, rel, doc)
+
+
+def m_envelope_missing_field(root: Path) -> None:
+    def drop(node):
+        del node["properties"]["extractedAt"]
+        node["required"] = [r for r in node.get("required", []) if r != "extractedAt"]
+    _envelope(root, "contracts/asyncapi/mes.workorder.reported.yaml", drop)
+
+
+def m_envelope_extra_field(root: Path) -> None:
+    def add(node):
+        node["properties"]["sourceBatchId"] = {"type": "string"}
+    _envelope(root, "contracts/asyncapi/mes.workorder.reported.yaml", add)
+
+
+def m_retired_key(root: Path) -> None:
+    def add(node):
+        node["properties"]["sourceNatural" + "KeyHash"] = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    _envelope(root, "contracts/asyncapi/erp.masterdata.changed.yaml", add)
+
+
+def m_overlay_replicas(root: Path) -> None:
+    rel = "platform/k8s/overlays/dev/kustomization.yaml"
+    p = root / rel
+    p.write_text(p.read_text(encoding="utf-8").rstrip("\n") + "\n  - target:\n      kind: Deployment\n      name: legacy-integration\n"
+                 "    patch: |-\n      - op: replace\n        path: /spec/replicas\n        value: 2\n", encoding="utf-8")
+
+
+def m_jackson2(root: Path) -> None:
+    p = root / "services/audit-sink/src/main/java/com/autoreliance/auditsink/DriftJson.java"
+    p.write_text("package com.autoreliance.auditsink;\n\nimport com.fasterxml.jackson.databind.ObjectMapper;\n\n"
+                 "class DriftJson {\n    ObjectMapper mapper;\n}\n", encoding="utf-8")
+
+
+def m_loose_dependency(root: Path) -> None:
+    replace_text(root, "services/data-readiness/pyproject.toml", '"fastapi==0.165.0"', '"fastapi>=0.165.0"')
+
+
+# --------------------------------------------------------------------------------------------- fixtures
+
+@dataclass
+class Fixture:
+    name: str
+    mutate: Callable[[Path], None]
+    command: list[str]
+    expect: list[str] = field(default_factory=list)
+
+
+ASYNC = "test_asyncapi_contracts.py"
+FIXTURES = [
+    Fixture("asyncapi-event-type", m_asyncapi_event_type,
+            unittest_cmd(ASYNC, "test_every_envelope_matches_the_shared_envelope"), ["release.risk.scored.yaml", "eventType"]),
+    Fixture("openapi-offset-pagination", m_openapi_offset,
+            [PY, "-c", "import sys; sys.path.insert(0, 'contracts/tests'); import openapi_lint as ol; p = ol.lint_all(); "
+                       "print('\\n'.join(p)); sys.exit(1 if p else 0)"], ["legacy-integration.yaml", "offset"]),
+    Fixture("proto-field-removed", m_proto_field, [PY, "contracts/tools/check_proto.py"],
+            ["config_validation.proto", "FIELD_NO_DELETE"]),
+    Fixture("incompatible-schema-no-version", m_incompatible_schema,
+            [PY, "contracts/tools/check_event_compat.py", "--base-ref", "main"],
+            ["release.risk.scored.yaml", "release.risk.scored v1", "scoringVersion", "property removed"]),
+    Fixture("risk-topic-receive", m_risk_receive,
+            unittest_cmd("test_asyncapi_risk_topics.py", "test_release_risk_scored_has_no_receive_anywhere"),
+            ["release.risk.scored", "receive"]),
+    Fixture("document-extraction-requested", m_extraction_requested,
+            unittest_cmd("test_asyncapi_document_topic.py", "test_no_document_extraction_requested_topic_exists"),
+            ["legacy-integration.yaml", "document.extraction.requested"]),
+    Fixture("source-record-extracted", m_source_record_extracted,
+            unittest_cmd("test_asyncapi_erp_mes_topics.py", "test_no_source_record_extracted_anywhere_in_contracts"),
+            ["legacy-integration.yaml", "source.record.extracted"]),
+    Fixture("http-server-between-data-contexts", m_http_server,
+            unittest_cmd("test_openapi_contracts.py", "test_no_operation_between_data_readiness_and_legacy_integration"),
+            ["legacy-integration.yaml", "data-readiness"]),
+    Fixture("unapproved-four-segment-topic", m_four_segment,
+            unittest_cmd(ASYNC, "topic"), ["integration-intelligence.yaml", "firmware.change.build.committed"]),
+    Fixture("shared-erp-payload-schema", m_shared_erp_schema,
+            unittest_cmd("test_asyncapi_erp_mes_topics.py", "test_no_schema_or_ref_is_shared_with_another_source_topic"),
+            ["erp.purchaseorder.updated.yaml", "erp.masterdata.changed.yaml"]),
+    Fixture("envelope-missing-extracted-at", m_envelope_missing_field,
+            unittest_cmd("test_asyncapi_erp_mes_topics.py", "test_envelope_is_base_plus_source_ingestion_with_optional_record_version"),
+            ["mes.workorder.reported", "extractedAt"]),
+    Fixture("envelope-unapproved-field", m_envelope_extra_field,
+            unittest_cmd("test_asyncapi_erp_mes_topics.py", "test_envelope_is_base_plus_source_ingestion_with_optional_record_version"),
+            ["mes.workorder.reported", "sourceBatchId"]),
+    Fixture("retired-hash-key-field", m_retired_key,
+            unittest_cmd("test_asyncapi_erp_mes_topics.py", "test_no_contract_carries_the_retired_hash_based_key_field"),
+            ["erp.masterdata.changed.yaml", "sourceNatural" + "KeyHash"]),
+    Fixture("overlay-legacy-integration-replicas", m_overlay_replicas,
+            [PY, "-m", "unittest", "discover", "-s", "platform/k8s/tests", "-k", "single_replica", "-k", "patches_change_only"],
+            ["legacy-integration", "replicas 2"]),
+    Fixture("jackson2-import", m_jackson2, [PY, "scripts/check-dependency-pins"], ["jackson2-import", "DriftJson.java"]),
+    Fixture("loose-dependency", m_loose_dependency, [PY, "scripts/check-dependency-pins"],
+            ["unpinned-version", "services/data-readiness/pyproject.toml", "fastapi"]),
+]
+
+
+# --------------------------------------------------------------------------------------------- runner
+
+def tool_env() -> dict[str, str]:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", ASYNCAPI_TELEMETRY="false", REDOCLY_TELEMETRY="off")
+    for var, exe in (("BUF", "buf"), ("KUBECTL", "kubectl")):
+        value = env.get(var) or shutil.which(exe)
+        if not value:
+            raise SystemExit(f"run-drift-checks: {exe} not found; set {var} or put it on PATH")
+        env[var] = value
+    return env
+
+
+def git(root: Path, *args: str, attempts: int = 6) -> None:
+    # Retries: on Windows an antivirus scan can briefly lock a freshly written object file ("Permission denied").
+    # Each retry resumes where git stopped; a persistent failure still fails the run.
+    for attempt in range(1, attempts + 1):
+        proc = subprocess.run(["git", "-c", "user.name=drift-runner", "-c", "user.email=drift-runner@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
+                              cwd=root, capture_output=True, text=True, errors="replace")
+        if proc.returncode == 0:
+            return
+        if "Permission denied" not in proc.stderr or attempt == attempts:
+            raise SystemExit(f"run-drift-checks: git {' '.join(args)} failed in {root}:\n{proc.stderr}")
+        time.sleep(2 * attempt)
+
+
+def snapshot(dest: Path) -> None:
+    names = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=REPO,
+                           capture_output=True, check=True).stdout.split(b"\0")
+    for raw in filter(None, names):
+        rel = raw.decode()
+        src = REPO / rel
+        if not src.is_file():
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    git(dest, "init", "-q", "-b", "main")
+    git(dest, "add", "-A")
+    git(dest, "commit", "-q", "-m", "clean state")
+
+
+def run(cmd: list[str], cwd: Path, env: dict) -> tuple[int, str]:
+    proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def evidence(output: str, expect: list[str]) -> str:
+    for line in output.splitlines():
+        if all(e in line for e in expect[:2]):
+            return line.strip()[:240]
+    for line in output.splitlines():
+        if expect and expect[-1] in line:
+            return line.strip()[:240]
+    return ""
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--only", action="append", help="run only these fixtures (and the clean run)")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--skip-clean", action="store_true", help="skip the clean-tree run")
+    parser.add_argument("--work-dir", type=Path, help="parent directory for the temporary copies (default: the system temp dir)")
+    args = parser.parse_args(argv)
+    if args.list:
+        print("\n".join(f.name for f in FIXTURES))
+        return 0
+    env = tool_env()
+    selected = [f for f in FIXTURES if not args.only or f.name in args.only]
+    unknown = set(args.only or []) - {f.name for f in FIXTURES}
+    if unknown:
+        print(f"unknown fixture(s): {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 2
+    failures = 0
+    if args.work_dir:
+        args.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="drift-", dir=args.work_dir) as tmp:
+        base = Path(tmp) / "clean"
+        snapshot(base)
+        if not args.skip_clean:
+            commands = {tuple(f.command) for f in selected}
+            for cmd in sorted(commands):
+                code, out = run(list(cmd), base, env)
+                label = " ".join(Path(c).name if i == 0 else c for i, c in enumerate(cmd))[:110]
+                if code == 0:
+                    print(f"PASS clean: {label}")
+                else:
+                    failures += 1
+                    print(f"FAIL clean: {label} exited {code}\n{out[-3000:]}")
+        for f in selected:
+            start = time.monotonic()
+            work = Path(tmp) / f.name
+            shutil.copytree(base, work, symlinks=True)
+            try:
+                f.mutate(work)
+            except Exception as e:  # a fixture that cannot be applied is a runner failure
+                failures += 1
+                print(f"FAIL {f.name}: fixture could not be applied: {e}")
+                continue
+            code, out = run(f.command, work, env)
+            missing = [e for e in f.expect if e not in out]
+            took = time.monotonic() - start
+            if code != 0 and not missing:
+                print(f"PASS {f.name} ({took:.0f}s): check failed and names the element: {evidence(out, f.expect)}")
+            else:
+                failures += 1
+                why = "the check passed on drifted contracts" if code == 0 else f"output does not name {missing}"
+                print(f"FAIL {f.name}: {why}\n{out[-3000:]}")
+            shutil.rmtree(work, ignore_errors=True)
+    total = len(selected) + (0 if args.skip_clean else 1)
+    print(f"\nrun-drift-checks: {'OK' if not failures else 'FAILED'} ({len(selected)} fixtures, {failures} failure(s))")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

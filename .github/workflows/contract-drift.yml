@@ -1,0 +1,74 @@
+name: contract-drift
+
+# Task 2.5. Three checks on top of the per-area workflows (contracts, proto-breaking, kubernetes, dependency-pins):
+#   drift-checks  scripts/ci/run-drift-checks: every check passes on the clean tree and fails, naming the contract
+#                 and element, on each injected drift fixture (AsyncAPI, OpenAPI, protobuf, event schema, risk topic,
+#                 retired topics, data-path HTTP, topic names, ERP/MES schemas and envelopes, overlay replicas,
+#                 Jackson 2, loose pins).
+#   event-compat  contracts/tools/check_event_compat.py against the base branch: an incompatible event schema change
+#                 fails unless the envelope version is raised and the previous version is retained.
+#   pact-pairs    contracts/tools/check_pact_pairs.py: every synchronous pair whose task is done has Pact tests.
+# Versions: buf 1.75.0 and kubectl v1.37.3 with SHA-256 checks from DEPENDENCIES.lock.md.
+
+on:
+  # Task 2.5: push runs only on main; branches run once, through pull_request.
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.16"
+      - name: Install pinned contract-test requirements
+        run: python -m pip install -r contracts/tests/requirements.txt
+      - name: Install buf 1.75.0 (sha256 from the bufbuild release, recorded in DEPENDENCIES.lock.md)
+        run: |
+          curl -fsSLo buf https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Linux-x86_64
+          echo "fad1e38d6909bbb583a4da81d8c02a01046e2cd663bde7e337dd24277393764b  buf" | sha256sum -c -
+          chmod +x buf
+          sudo mv buf /usr/local/bin/buf
+      - name: Install kubectl v1.37.3 (sha256 from DEPENDENCIES.lock.md)
+        run: |
+          curl -fsSLo kubectl https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl
+          echo "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  kubectl" | sha256sum -c -
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+          rm kubectl
+      - name: Drift fixtures
+        run: python scripts/ci/run-drift-checks
+
+  event-compat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.16"
+      - name: Install pinned contract-test requirements
+        run: python -m pip install -r contracts/tests/requirements.txt
+      - name: Event schema compatibility against the base
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^1' }}
+        run: python contracts/tools/check_event_compat.py --base-ref "$BASE_REF"
+
+  pact-pairs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.16"
+      - name: Install pinned contract-test requirements
+        run: python -m pip install -r contracts/tests/requirements.txt
+      - name: Pact pair registry
+        run: python contracts/tools/check_pact_pairs.py

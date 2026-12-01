@@ -107,7 +107,7 @@ class EnvelopeRules(unittest.TestCase):
         base = self.common["BaseEnvelope"]["properties"]
         source = self.common["SourceIngestionFields"]["properties"]
         for file, address, env in self._envelopes():
-            with self.subTest(topic=address):
+            with self.subTest(file=Path(file).name, topic=address):
                 props = env["properties"]
                 self.assertIs(env.get("additionalProperties"), False)
                 for field in BASE_FIELDS:
@@ -155,8 +155,8 @@ class TopicNames(unittest.TestCase):
                 self.assertIn(f"`{name}`", text, f"{name} is excepted by the lint but not documented in api-standards.md")
 
     def test_every_topic_follows_the_naming_rule(self):
-        for address in _local_topics():
-            with self.subTest(topic=address):
+        for address, entries in _local_topics().items():
+            with self.subTest(file=sorted({Path(e[0]).name for e in entries}), topic=address):
                 self.assertTrue(cl.topic_name_ok(address), f"{address} breaks <domain>.<entity>.<action>")
 
 
@@ -250,7 +250,7 @@ class CatalogStructure(unittest.TestCase):
 
     def test_each_topic_is_defined_once(self):
         for address, entries in _local_topics().items():
-            with self.subTest(topic=address):
+            with self.subTest(file=sorted({Path(e[0]).name for e in entries}), topic=address):
                 self.assertEqual(len(entries), 1, f"{address} is defined in {[e[0].name for e in entries]}")
 
     def test_the_phase_1_catalog_is_complete(self):
@@ -263,7 +263,7 @@ class CatalogStructure(unittest.TestCase):
     def test_every_topic_has_payload_key_and_every_consumer_group_a_dead_letter_topic(self):
         topics = _local_topics()
         for address, [(file, _, channel)] in topics.items():
-            with self.subTest(topic=address):
+            with self.subTest(file=Path(file).name, topic=address):
                 self.assertTrue(channel.get("messages"))
                 for msg_ref in channel["messages"].values():
                     msg_file, msg = cl.deref(file, msg_ref)

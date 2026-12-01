@@ -455,6 +455,8 @@ Task 1.6 layout: `base/namespaces` (namespaces `autoreliance` and `autoreliance-
 
 ### CI Pipeline
 
+Task 2.5: the per-area workflows (`build`, `contracts`, `proto-breaking`, `kubernetes`, `dependency-pins`, `compose`, `terraform`) plus `contract-drift` (drift fixtures, event schema compatibility against the base branch, Pact pair registry). Every workflow runs on `push` to `main` and on `pull_request`.
+
 GitHub Actions jobs:
 
 1. **Contract diff.** Validates each context's producers and consumers against `contracts/asyncapi`, gateway routes against `contracts/openapi`, gRPC services against `contracts/proto`, and runs Pact tests for each synchronous pair (Req 14.1 to 14.3). An AsyncAPI check also asserts the three risk topic files share no schema, `release-assurance` has no `receive` operation on `release.risk.scored`, and each risk file's inline envelope equals `contracts/asyncapi/common/envelope.yaml`.

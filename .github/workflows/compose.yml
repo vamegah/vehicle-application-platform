@@ -6,7 +6,9 @@ name: compose
 # A skipped smoke test fails the job.
 
 on:
+  # Task 2.5: push runs only on main; branches run once, through pull_request.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
