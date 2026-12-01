@@ -1,2 +1,5 @@
 # Shell scripts run inside Linux containers and CI; keep LF on every checkout (task 1.2).
 *.sh text eol=lf
+# Generated OpenAPI clients (task 2.7): LF everywhere so the drift check compares the same bytes on every OS.
+apps/web/lib/api/** text eol=lf
+services/release-assurance/src/main/java/com/autoreliance/releaseassurance/sidecar/client/** text eol=lf

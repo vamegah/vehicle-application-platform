@@ -1,0 +1,19 @@
+# Generated OpenAPI clients (task 2.7, Req 14.7; decided by the user on 2026-12-01). contracts/tools/generate_clients.py
+# regenerates every client listed here; CI (`client-drift`) fails when the committed output differs.
+#
+# Each client lives in the module that consumes it, under `output`, and is never edited by hand. Add a client only
+# when a module consumes the API:
+#   - the legacy-integration admin layout-cache client (getLayoutCache only, task 7.18) is added by task 7.15;
+#   - no Python client exists in Phase 1: no Python component calls a contracted HTTP API (data-readiness holds no
+#     client of legacy-integration, ADR-008). A Python client needs its runtime libraries approved when it is added.
+clients:
+  - name: web-gateway
+    generator: typescript
+    input: contracts/openapi/gateway.yaml
+    output: apps/web/lib/api/gateway.d.ts
+  - name: release-assurance-sidecar
+    generator: java
+    input: contracts/openapi/release-assurance-sidecar.yaml
+    # The package directory under `output` holds generated files only.
+    output: services/release-assurance/src/main/java
+    package: com.autoreliance.releaseassurance.sidecar.client
