@@ -1,0 +1,36 @@
+name: terraform
+
+# Task 1.8. platform/terraform/storage: terraform validate, offline plan snapshots for dev, staging, and prod (two
+# shared buckets each, no per-tenant bucket), rendered tenant policies for two fictional tenants, local policy
+# evaluation, repository and secret scans. Terraform CLI 1.17.2 (SHA-256 from DEPENDENCIES.lock.md); the AWS
+# provider 6.74.0 is verified against platform/terraform/storage/.terraform.lock.hcl by terraform init.
+# Nothing contacts AWS: plans use placeholder credentials with -refresh=false.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.16"
+      - name: Install Terraform 1.17.2 (sha256 from DEPENDENCIES.lock.md)
+        run: |
+          curl -fsSLo terraform.zip https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_linux_amd64.zip
+          echo "e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b  terraform.zip" | sha256sum -c -
+          unzip -q terraform.zip terraform -d "$RUNNER_TEMP/terraform"
+          sudo install -m 0755 "$RUNNER_TEMP/terraform/terraform" /usr/local/bin/terraform
+          rm terraform.zip
+          terraform version
+      - name: Formatting
+        run: terraform fmt -check -recursive platform/terraform
+      - name: Storage plan, policy, and repository tests
+        run: python -m unittest discover -s platform/terraform/storage/tests -v
