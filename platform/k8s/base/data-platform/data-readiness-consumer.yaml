@@ -40,6 +40,9 @@ spec:
               containerPort: 8000
             - name: admin-cache
               containerPort: 8081
+          env:
+            - name: AUTORELIANCE_REDIS_BROKER_VAULT_PATH
+              value: kv/platform/redis/broker
           resources:
             requests:
               cpu: 100m

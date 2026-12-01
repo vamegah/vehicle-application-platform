@@ -43,6 +43,9 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+          env:
+            - name: AUTORELIANCE_REDIS_BROKER_VAULT_PATH
+              value: kv/platform/redis/broker
           resources:
             requests:
               cpu: 50m

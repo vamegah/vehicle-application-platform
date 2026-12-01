@@ -1,0 +1,124 @@
+# Redis cache for api-gateway (allkeys-lru, no persistence).
+# ACL (ADR-002): the default user is off; the only login is the `api-gateway` user, defined in the Secret `redis-cache-acl`
+# (key users.acl). The Secret and the client connection string are provisioned from Vault (kv/platform/redis/cache);
+# neither is committed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-cache-config
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: redis-cache
+    app.kubernetes.io/part-of: redis
+    app.kubernetes.io/component: redis-cache
+data:
+  redis.conf: |
+    # redis-cache: token validation cache and rate-limit counters of api-gateway (ADR-002). Every key has a TTL.
+    port 6379
+    bind 0.0.0.0
+    protected-mode yes
+    maxmemory 256mb
+    maxmemory-policy allkeys-lru
+    appendonly no
+    save ""
+    dir /data
+    aclfile /etc/redis/acl/users.acl
+---
+# One replica with Recreate: a single Redis process per instance (no replication in Phase 1).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-cache
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: redis-cache
+    app.kubernetes.io/part-of: redis
+    app.kubernetes.io/component: redis-cache
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: redis
+      app.kubernetes.io/component: redis-cache
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis-cache
+        app.kubernetes.io/part-of: redis
+        app.kubernetes.io/component: redis-cache
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
+          command: [redis-server, /etc/redis/redis.conf]
+          ports:
+            - name: redis
+              containerPort: 6379
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              memory: 384Mi
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis/redis.conf
+              subPath: redis.conf
+              readOnly: true
+            - name: acl
+              mountPath: /etc/redis/acl
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: redis-cache-config
+        - name: acl
+          secret:
+            secretName: redis-cache-acl
+        - name: data
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-cache
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: redis-cache
+    app.kubernetes.io/part-of: redis
+    app.kubernetes.io/component: redis-cache
+spec:
+  selector:
+    app.kubernetes.io/part-of: redis
+    app.kubernetes.io/component: redis-cache
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis

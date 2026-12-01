@@ -34,6 +34,8 @@ spec:
             - name: http
               containerPort: 8080
           env:
+            - name: AUTORELIANCE_REDIS_CACHE_VAULT_PATH
+              value: kv/platform/redis/cache
             - name: JAVA_TOOL_OPTIONS
               value: -Djava.io.tmpdir=/tmp
           resources:

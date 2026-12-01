@@ -9,6 +9,8 @@ resources:
   - ../../base/release-assurance
   - ../../base/api-gateway
   - ../../base/audit-sink
+  - ../../base/redis-broker
+  - ../../base/redis-cache
 patches:
   - target:
       kind: Deployment
