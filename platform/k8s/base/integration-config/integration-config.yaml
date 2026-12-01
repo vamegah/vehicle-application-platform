@@ -1,0 +1,109 @@
+# integration-intelligence and configuration-assurance in one JVM, each with its own datasource, login role, and
+# health route (ADR-005). The readiness probe uses one context's route; each context keeps its own health group.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: integration-config
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: integration-config
+    app.kubernetes.io/part-of: integration-config
+    app.kubernetes.io/component: integration-config
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: integration-config
+      app.kubernetes.io/component: integration-config
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: integration-config
+        app.kubernetes.io/part-of: integration-config
+        app.kubernetes.io/component: integration-config
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: integration-config
+          image: autoreliance/integration-config:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: AUTORELIANCE_DB_INTEGRATION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: integration-db
+                  key: url
+            - name: AUTORELIANCE_DB_INTEGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: integration-db
+                  key: password
+            - name: AUTORELIANCE_DB_CONFIGURATION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: configuration-db
+                  key: url
+            - name: AUTORELIANCE_DB_CONFIGURATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: configuration-db
+                  key: password
+            - name: JAVA_TOOL_OPTIONS
+              value: -Djava.io.tmpdir=/tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/integration-intelligence/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/integration-intelligence/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: integration-config
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: integration-config
+    app.kubernetes.io/part-of: integration-config
+    app.kubernetes.io/component: integration-config
+spec:
+  selector:
+    app.kubernetes.io/part-of: integration-config
+    app.kubernetes.io/component: integration-config
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-sink
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: audit-sink
+    app.kubernetes.io/part-of: audit-sink
+    app.kubernetes.io/component: audit-sink
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: audit-sink
+      app.kubernetes.io/component: audit-sink
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: audit-sink
+        app.kubernetes.io/part-of: audit-sink
+        app.kubernetes.io/component: audit-sink
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: audit-sink
+          image: autoreliance/audit-sink:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: AUTORELIANCE_DB_AUDIT_URL
+              valueFrom:
+                secretKeyRef:
+                  name: audit-db
+                  key: url
+            - name: AUTORELIANCE_DB_AUDIT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: audit-db
+                  key: password
+            - name: JAVA_TOOL_OPTIONS
+              value: -Djava.io.tmpdir=/tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/audit/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/audit/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-sink
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: audit-sink
+    app.kubernetes.io/part-of: audit-sink
+    app.kubernetes.io/component: audit-sink
+spec:
+  selector:
+    app.kubernetes.io/part-of: audit-sink
+    app.kubernetes.io/component: audit-sink
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

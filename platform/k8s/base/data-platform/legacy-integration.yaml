@@ -1,0 +1,107 @@
+# legacy-integration (ADR-008, ADR-009): one replica, Recreate, 1 GiB memory limit, a 512 MiB emptyDir temp volume
+# for the bounded PDF extraction worker, and the admin-cache port (ADR-021, ADR-024).
+# ADR-009: exactly one replica and Recreate, so a rollout never runs two pods; overlays must not patch replicas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legacy-integration
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: legacy-integration
+    app.kubernetes.io/part-of: data-platform
+    app.kubernetes.io/component: legacy-integration
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: data-platform
+      app.kubernetes.io/component: legacy-integration
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: legacy-integration
+        app.kubernetes.io/part-of: data-platform
+        app.kubernetes.io/component: legacy-integration
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: legacy-integration
+          image: autoreliance/legacy-integration:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: admin-cache
+              containerPort: 8081
+          env:
+            - name: AUTORELIANCE_DB_LEGACY_INTEGRATION_URL
+              valueFrom:
+                secretKeyRef:
+                  name: legacy-integration-db
+                  key: url
+            - name: AUTORELIANCE_DB_LEGACY_INTEGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: legacy-integration-db
+                  key: password
+            - name: JAVA_TOOL_OPTIONS
+              value: -Djava.io.tmpdir=/tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /api/v1/legacy-integration/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/legacy-integration/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: legacy-integration
+  namespace: autoreliance
+  labels:
+    app.kubernetes.io/name: legacy-integration
+    app.kubernetes.io/part-of: data-platform
+    app.kubernetes.io/component: legacy-integration
+spec:
+  selector:
+    app.kubernetes.io/part-of: data-platform
+    app.kubernetes.io/component: legacy-integration
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: admin-cache
+      port: 8081
+      targetPort: admin-cache

@@ -1,0 +1,33 @@
+name: kubernetes
+
+# Task 1.6 (ADR-007). Renders platform/k8s/overlays/dev and staging with kubectl kustomize (kubectl v1.37.3 from
+# DEPENDENCIES.lock.md, SHA-256 checked) and runs the packaging tests: replica constraints, overlay lint, no Helm,
+# and the admin-cache NetworkPolicy. The live NetworkPolicy enforcement check is in task 7.15.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kustomize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.16"
+      - name: Install kubectl v1.37.3 (sha256 from DEPENDENCIES.lock.md)
+        run: |
+          curl -fsSLo kubectl https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl
+          echo "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c  kubectl" | sha256sum -c -
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+          rm kubectl
+          kubectl version --client
+      - name: Install pinned test requirements
+        run: python -m pip install -r platform/k8s/tests/requirements.txt
+      - name: Kustomize render and packaging tests
+        run: python -m unittest discover -s platform/k8s/tests -v

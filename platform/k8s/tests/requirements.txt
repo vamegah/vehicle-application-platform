@@ -1,0 +1,2 @@
+# Kustomize render tests (task 1.6). Exact pins with rows in DEPENDENCIES.lock.md.
+PyYAML==6.0.4

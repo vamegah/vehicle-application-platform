@@ -1,0 +1,10 @@
+# Deployable data-platform (ADR-005): data-readiness (Python) and legacy-integration (Java) as separate workloads.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - data-readiness-api.yaml
+  - data-readiness-consumer.yaml
+  - data-readiness-worker.yaml
+  - data-readiness-beat.yaml
+  - legacy-integration.yaml
+  - networkpolicy-admin-cache.yaml
