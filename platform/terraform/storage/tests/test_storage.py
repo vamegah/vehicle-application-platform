@@ -291,10 +291,11 @@ class Repository(unittest.TestCase):
     def test_no_per_tenant_bucket_name_in_code(self):
         # The superseded ADR-014 style ar-<env>-<tenantId>-... must not appear. Dedicated buckets use
         # autoreliance-<raw|text>-<env>-<tenantId> (tech.md opt-in exception) and are allowed. The contract tests keep
-        # ar-<env>-<tenantId> URIs as examples that must be rejected, so contracts/tests/ is out of scope.
+        # ar-<env>-<tenantId> URIs as examples that must be rejected, so contracts/tests/ is out of scope, and so is
+        # libs/test-vectors/, which is built from those examples (task 4.1).
         pattern = re.compile(rf"\bar-(dev|staging|prod)-{UUID}")
         hits = [p.relative_to(REPO).as_posix() for p in self.committed_files()
-                if p.suffix not in {".md"} and not p.relative_to(REPO).as_posix().startswith("contracts/tests/")
+                if p.suffix not in {".md"} and not p.relative_to(REPO).as_posix().startswith(("contracts/tests/", "libs/test-vectors/"))
                 and p.is_file() and p.stat().st_size < 2_000_000
                 and pattern.search(p.read_text(encoding="utf-8", errors="replace"))]
         self.assertEqual(hits, [])
