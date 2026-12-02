@@ -22,16 +22,20 @@ EXPECTED = "4.1.2"
 MVN = shutil.which("mvn") or shutil.which("mvn.cmd")
 
 
-def vault_tree_problems(fixture: str) -> list[str]:
-    """Return the problems found in the dependency tree of the fixture module (empty means it passes)."""
+def vault_tree_problems(fixture: str, module: str | None = None) -> list[str]:
+    """Return the problems found in the dependency tree of the fixture module, or of a repository module given by its
+    path from the repository root (empty means it passes). A repository module runs in the root reactor with -am, so
+    its in-repository dependencies resolve without an install."""
     with tempfile.TemporaryDirectory() as tmp:
-        work = Path(tmp) / fixture
-        shutil.copytree(FIXTURES / fixture, work)
-        out = work / "tree.txt"
-        proc = subprocess.run(
-            [MVN, "-B", "-ntp", "-q", "dependency:tree", "-Dverbose", f"-DoutputFile={out}"],
-            cwd=work, capture_output=True, text=True,
-        )
+        out = Path(tmp) / "tree.txt"
+        args = [MVN, "-B", "-ntp", "-q", "dependency:tree", "-Dverbose", f"-DoutputFile={out}"]
+        if module is None:
+            work = Path(tmp) / fixture
+            shutil.copytree(FIXTURES / fixture, work)
+        else:
+            work = Path(__file__).resolve().parents[2]
+            args += ["-pl", module, "-am", "-DappendOutput=true"]
+        proc = subprocess.run(args, cwd=work, capture_output=True, text=True)
         if proc.returncode != 0 or not out.exists():
             return [f"mvn dependency:tree failed: {(proc.stdout + proc.stderr)[-600:]}"]
         tree = out.read_text(encoding="utf-8")
@@ -66,6 +70,17 @@ class VaultDependencyTree(unittest.TestCase):
     def test_fixture_with_cloud_vault_starter_fails(self):
         problems = vault_tree_problems("vault-starter")
         self.assertTrue(any("spring-cloud-starter-vault-config" in p for p in problems), problems)
+
+    def test_every_repository_module_that_uses_vault_resolves_4_1_2(self):
+        # Task 1.4 (h) for real modules: libs/java/tenancy is the first (task 4.4). Fixtures and verification excluded.
+        repo = Path(__file__).resolve().parents[2]
+        modules = sorted(pom.parent for root in ("libs", "services", "platform") for pom in (repo / root).rglob("pom.xml")
+                         if "spring-vault-core" in pom.read_text(encoding="utf-8") and "target" not in pom.parts)
+        self.assertIn(repo / "libs" / "java" / "tenancy", modules)
+        for module in modules:
+            rel = module.relative_to(repo).as_posix()
+            with self.subTest(module=rel):
+                self.assertEqual(vault_tree_problems(module.name, rel), [])
 
     def test_smoke_module_resolves_vault_4_1_2(self):
         smoke = Path(__file__).resolve().parents[1] / "verification" / "dependency-smoke"

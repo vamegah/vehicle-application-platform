@@ -32,6 +32,7 @@ JAVA_MODULES = (
     "libs/java/events",
     "libs/java/outbox",
     "libs/java/inbox",
+    "libs/java/tenancy",
     "services/legacy-integration",
     "services/integration-intelligence",
     "services/configuration-assurance",
