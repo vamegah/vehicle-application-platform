@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import uuid
 from pathlib import Path
@@ -82,6 +83,51 @@ def content_hash_vectors():
         {"name": "lone-surrogate", "json": '{"x": "\\ud800"}'},
     ]
     return out, rejects
+
+
+LAYOUT_SEED = 434  # Property 34 (task 4.11): a fixed seed, so the generated corpus is stable and --check works.
+SOURCE_TOPICS = {"erp.masterdata.changed", "erp.purchaseorder.updated", "mes.workorder.reported", "mes.quality.inspection.recorded"}
+KEY_CHARS = ["a", "b", "z", "A", "_", "-", "0", "9", "\u00e4", "\u20ac", "\ufb33", "\U0001f600", "\u0301", " "]
+VALUE_CHARS = KEY_CHARS + ['"', "\\", "/", "\t", "\n", "\r", "\u0000", "\u001f", "\u007f", "\u2028", "\u90e8"]
+
+
+def _random_string(rng: random.Random, chars: list[str], max_len: int) -> str:
+    return "".join(rng.choice(chars) for _ in range(rng.randint(0, max_len)))
+
+
+def _random_value(rng: random.Random, depth: int):
+    kind = rng.choice(["str", "str", "int", "bool", "null", "list", "obj"] if depth < 3 else ["str", "int", "bool", "null"])
+    if kind == "str":
+        return _random_string(rng, VALUE_CHARS, 8)
+    if kind == "int":
+        return rng.choice([0, 1, -1, rng.randint(-MAX_SAFE, MAX_SAFE), MAX_SAFE, -MAX_SAFE])
+    if kind == "bool":
+        return rng.random() < 0.5
+    if kind == "null":
+        return None
+    if kind == "list":
+        return [_random_value(rng, depth + 1) for _ in range(rng.randint(0, 3))]
+    return _random_object(rng, depth + 1)
+
+
+def _random_object(rng: random.Random, depth: int) -> dict:
+    out = {}
+    for _ in range(rng.randint(0, 5)):
+        out[_random_string(rng, KEY_CHARS, 4)] = _random_value(rng, depth)
+    return out
+
+
+def layout_vectors(valid_events: list[dict]) -> list[dict]:
+    """Property 34 corpus: the ACL-mapped payloads of the ERP and MES golden events plus seeded generated payloads,
+    each with its RFC 8785 form and contentHash from the contract reference rules (not from either library)."""
+    payloads = [(f"golden/{v['name']}", v["event"]["payload"]) for v in valid_events if v["event"]["eventType"] in SOURCE_TOPICS]
+    rng = random.Random(LAYOUT_SEED)
+    payloads += [(f"generated/{i:02d}", _random_object(rng, 0)) for i in range(40)]
+    out = []
+    for name, payload in payloads:
+        out.append({"name": name, "payload": payload, "canonical": erp_mes_rules.canonical_json(payload),
+                    "sha256": erp_mes_rules.content_hash(payload)})
+    return out
 
 
 def natural_key_vectors():
@@ -156,6 +202,7 @@ def build() -> str:
         "sourceRecordEventId": sources,
         "canonicalDocumentId": canon,
         "comparator": comparator_vectors(),
+        "layoutIndependence": layout_vectors(valid),
     }
     return json.dumps(vectors, indent=2, ensure_ascii=False) + "\n"
 

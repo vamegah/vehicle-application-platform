@@ -6672,5 +6672,633 @@
       "outcome": "APPLY",
       "metrics": []
     }
+  ],
+  "layoutIndependence": [
+    {
+      "name": "golden/erp.masterdata.changed/part",
+      "payload": {
+        "masterDataType": "part",
+        "changeType": "updated",
+        "changedAt": "2026-11-26T06:55:00Z",
+        "partNumber": "FIC-PN-000123",
+        "description": "FICTIONAL brake pressure sensor",
+        "hardwareRevision": "FIC-HW-B",
+        "effectiveFrom": "2026-12-01"
+      },
+      "canonical": "{\"changeType\":\"updated\",\"changedAt\":\"2026-11-26T06:55:00Z\",\"description\":\"FICTIONAL brake pressure sensor\",\"effectiveFrom\":\"2026-12-01\",\"hardwareRevision\":\"FIC-HW-B\",\"masterDataType\":\"part\",\"partNumber\":\"FIC-PN-000123\"}",
+      "sha256": "00d05d984b715b938efbfabefeb3bda03f8af7969903aa49799b975cd167a582"
+    },
+    {
+      "name": "golden/erp.masterdata.changed/supplierWithoutRecordVersion",
+      "payload": {
+        "masterDataType": "supplier",
+        "changeType": "created",
+        "changedAt": "2026-11-26T06:50:00Z",
+        "supplierCode": "FIC-SUP-042",
+        "description": "FICTIONAL Tier-1 supplier"
+      },
+      "canonical": "{\"changeType\":\"created\",\"changedAt\":\"2026-11-26T06:50:00Z\",\"description\":\"FICTIONAL Tier-1 supplier\",\"masterDataType\":\"supplier\",\"supplierCode\":\"FIC-SUP-042\"}",
+      "sha256": "efeafa01a1b75d1ea0079797e500441adb021828dd2892a61a7ef816465841bd"
+    },
+    {
+      "name": "golden/erp.purchaseorder.updated/order",
+      "payload": {
+        "purchaseOrderNumber": "FIC-PO-77001",
+        "supplierCode": "FIC-SUP-042",
+        "status": "partially-delivered",
+        "lines": [
+          {
+            "lineNumber": 1,
+            "partNumber": "FIC-PN-000123",
+            "supplierBatch": "FIC-BATCH-2026-44",
+            "quantityOrdered": 500,
+            "quantityDelivered": 200
+          }
+        ],
+        "updatedAt": "2026-11-26T07:00:00Z"
+      },
+      "canonical": "{\"lines\":[{\"lineNumber\":1,\"partNumber\":\"FIC-PN-000123\",\"quantityDelivered\":200,\"quantityOrdered\":500,\"supplierBatch\":\"FIC-BATCH-2026-44\"}],\"purchaseOrderNumber\":\"FIC-PO-77001\",\"status\":\"partially-delivered\",\"supplierCode\":\"FIC-SUP-042\",\"updatedAt\":\"2026-11-26T07:00:00Z\"}",
+      "sha256": "4cb2a2083425be948d24586b6383c18c484d4e483caff261a50c6bc4164e9d00"
+    },
+    {
+      "name": "golden/erp.purchaseorder.updated/orderWithoutRecordVersion",
+      "payload": {
+        "purchaseOrderNumber": "FIC-PO-77002",
+        "supplierCode": "FIC-SUP-042",
+        "status": "open",
+        "lines": [
+          {
+            "lineNumber": 1,
+            "partNumber": "FIC-PN-000124",
+            "quantityOrdered": 10,
+            "quantityDelivered": 0
+          }
+        ],
+        "updatedAt": "2026-11-26T07:00:00Z"
+      },
+      "canonical": "{\"lines\":[{\"lineNumber\":1,\"partNumber\":\"FIC-PN-000124\",\"quantityDelivered\":0,\"quantityOrdered\":10}],\"purchaseOrderNumber\":\"FIC-PO-77002\",\"status\":\"open\",\"supplierCode\":\"FIC-SUP-042\",\"updatedAt\":\"2026-11-26T07:00:00Z\"}",
+      "sha256": "5c495f68d427d4f1f68c8713ed894da4e80a878a9eea222f2eaa16f0a883ceb2"
+    },
+    {
+      "name": "golden/mes.quality.inspection.recorded/failedWithDefects",
+      "payload": {
+        "inspectionId": "FIC-INSP-9001",
+        "workOrderNumber": "FIC-WO-30001",
+        "vin": "FCTVN000000000017",
+        "station": "FIC-EOL-03",
+        "result": "fail",
+        "defects": [
+          {
+            "defectCode": "FIC-DEF-117",
+            "severity": "major"
+          }
+        ],
+        "inspectedAt": "2026-11-26T08:08:00Z"
+      },
+      "canonical": "{\"defects\":[{\"defectCode\":\"FIC-DEF-117\",\"severity\":\"major\"}],\"inspectedAt\":\"2026-11-26T08:08:00Z\",\"inspectionId\":\"FIC-INSP-9001\",\"result\":\"fail\",\"station\":\"FIC-EOL-03\",\"vin\":\"FCTVN000000000017\",\"workOrderNumber\":\"FIC-WO-30001\"}",
+      "sha256": "17c55cb6ac06da6fd4cda396aecd578564393cd5e71d922e679c387c42a83c1f"
+    },
+    {
+      "name": "golden/mes.quality.inspection.recorded/passWithoutVin",
+      "payload": {
+        "inspectionId": "FIC-INSP-9002",
+        "workOrderNumber": "FIC-WO-30002",
+        "station": "FIC-EOL-03",
+        "result": "pass",
+        "inspectedAt": "2026-11-26T08:08:00Z"
+      },
+      "canonical": "{\"inspectedAt\":\"2026-11-26T08:08:00Z\",\"inspectionId\":\"FIC-INSP-9002\",\"result\":\"pass\",\"station\":\"FIC-EOL-03\",\"workOrderNumber\":\"FIC-WO-30002\"}",
+      "sha256": "3515ce70b812205799a1454830b4a2d9c71cd639a7c9f6ff1cd253e740a3972e"
+    },
+    {
+      "name": "golden/mes.workorder.reported/completed",
+      "payload": {
+        "workOrderNumber": "FIC-WO-30001",
+        "plant": "FIC-PLANT-01",
+        "vin": "FCTVN000000000017",
+        "status": "completed",
+        "installedSoftware": [
+          {
+            "ecu": "FIC-ECU-BRAKE",
+            "firmwareVersion": "4.3.0",
+            "calibrationId": "FIC-CAL-0099"
+          }
+        ],
+        "reportedAt": "2026-11-26T07:58:00Z"
+      },
+      "canonical": "{\"installedSoftware\":[{\"calibrationId\":\"FIC-CAL-0099\",\"ecu\":\"FIC-ECU-BRAKE\",\"firmwareVersion\":\"4.3.0\"}],\"plant\":\"FIC-PLANT-01\",\"reportedAt\":\"2026-11-26T07:58:00Z\",\"status\":\"completed\",\"vin\":\"FCTVN000000000017\",\"workOrderNumber\":\"FIC-WO-30001\"}",
+      "sha256": "030c994d4059a48cb6f89dbc38f439af1f4f8528192eda45425c44b775bb7ec9"
+    },
+    {
+      "name": "golden/mes.workorder.reported/withRecordVersion",
+      "payload": {
+        "workOrderNumber": "FIC-WO-30002",
+        "plant": "FIC-PLANT-01",
+        "vin": "FCTVN000000000025",
+        "status": "in-progress",
+        "reportedAt": "2026-11-26T07:58:00Z"
+      },
+      "canonical": "{\"plant\":\"FIC-PLANT-01\",\"reportedAt\":\"2026-11-26T07:58:00Z\",\"status\":\"in-progress\",\"vin\":\"FCTVN000000000025\",\"workOrderNumber\":\"FIC-WO-30002\"}",
+      "sha256": "d0a706bce138d2affef4f12f77d7b9855a7b313e8c0678de36b18bf3438d3978"
+    },
+    {
+      "name": "generated/00",
+      "payload": {
+        "-z-": "0́/€a-\" ",
+        "": null
+      },
+      "canonical": "{\"\":null,\"-z-\":\"0́/€a-\\\" \"}",
+      "sha256": "685174b2caace1897824fc8b511aae4ad4559dcea9c5d5bd126c52600afa00e4"
+    },
+    {
+      "name": "generated/01",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/02",
+      "payload": {
+        "b": "",
+        "דּ€": "\\\u001fb\t\u0000ä€b"
+      },
+      "canonical": "{\"b\":\"\",\"דּ€\":\"\\\\\\u001fb\\t\\u0000ä€b\"}",
+      "sha256": "95257115b0215f0bba0a0f70418433e5cb95fa1b0cd522a1588a4028518786ad"
+    },
+    {
+      "name": "generated/03",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/04",
+      "payload": {
+        "": 9007199254740991,
+        " דּ": -9007199254740991,
+        "z90": false
+      },
+      "canonical": "{\"\":9007199254740991,\" דּ\":-9007199254740991,\"z90\":false}",
+      "sha256": "b9c870b107e47813f4dd0d8c13348c79ad2aa273a35e50dc9f775ad62d1fa387"
+    },
+    {
+      "name": "generated/05",
+      "payload": {
+        "00😀0": "bä €-\tz",
+        "a": {
+          "€": -9007199254740991,
+          "z": false,
+          "": [
+            [],
+            null,
+            "\r  \u0000A\u001f"
+          ],
+          "Azä": null
+        },
+        "": "/b9",
+        "9": {
+          "😀zä": "",
+          "́": [],
+          "abA-": null
+        },
+        "bbדּ": -1
+      },
+      "canonical": "{\"\":\"/b9\",\"00😀0\":\"bä €-\\tz\",\"9\":{\"abA-\":null,\"́\":[],\"😀zä\":\"\"},\"a\":{\"\":[[],null,\"\\r  \\u0000A\\u001f\"],\"Azä\":null,\"z\":false,\"€\":-9007199254740991},\"bbדּ\":-1}",
+      "sha256": "393cd9f40b87a5946718bc856647512aa8cbff68771f2af229d6f3163103bd79"
+    },
+    {
+      "name": "generated/06",
+      "payload": {
+        "́": {
+          "́ äדּ": ""
+        }
+      },
+      "canonical": "{\"́\":{\"́ äדּ\":\"\"}}",
+      "sha256": "21f1011ec88d0783327828b2ecddf5920d1b51045f4fe0945a678e0fca213543"
+    },
+    {
+      "name": "generated/07",
+      "payload": {
+        "́": {
+          "": [
+            "\n部z",
+            {
+              "b": null
+            }
+          ]
+        },
+        "b́0": {
+          "€": {
+            "ź-": null,
+            "ä_a9": "\t\t\\"
+          },
+          "z": {
+            "a": true
+          },
+          "9€": null,
+          "A9z": {
+            "": [
+              false,
+              null,
+              "//ä"
+            ]
+          },
+          "_😀": {
+            "́́😀́": 0,
+            "z": -9007199254740991
+          }
+        }
+      },
+      "canonical": "{\"b́0\":{\"9€\":null,\"A9z\":{\"\":[false,null,\"//ä\"]},\"_😀\":{\"z\":-9007199254740991,\"́́😀́\":0},\"z\":{\"a\":true},\"€\":{\"ź-\":null,\"ä_a9\":\"\\t\\t\\\\\"}},\"́\":{\"\":[\"\\n部z\",{\"b\":null}]}}",
+      "sha256": "c12bcd934ab41ffde91d8fd4b9494e70cbf0a61ea488d72851ba029667aec09b"
+    },
+    {
+      "name": "generated/08",
+      "payload": {
+        "😀 -": null,
+        "0ä": "a/\u0000",
+        "0b_0": "-"
+      },
+      "canonical": "{\"0b_0\":\"-\",\"0ä\":\"a/\\u0000\",\"😀 -\":null}",
+      "sha256": "c064ecb51e0e87840203862a1c4762a6a03c56f2c89940036cb65b92ce0fe658"
+    },
+    {
+      "name": "generated/09",
+      "payload": {
+        "דּb9": []
+      },
+      "canonical": "{\"דּb9\":[]}",
+      "sha256": "4993ee84c42805296e8f2e9b6020ff055807ba5e70fad821d020a322713e57e0"
+    },
+    {
+      "name": "generated/10",
+      "payload": {
+        "äa": 1630676150902459
+      },
+      "canonical": "{\"äa\":1630676150902459}",
+      "sha256": "c2bd078a3bf245aa5656791a46167a9f970b9a8ff2f2ac32ff65f58a87bd07e2"
+    },
+    {
+      "name": "generated/11",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/12",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/13",
+      "payload": {
+        "0": "\u0000部_\"€",
+        "b": null,
+        "דּä": []
+      },
+      "canonical": "{\"0\":\"\\u0000部_\\\"€\",\"b\":null,\"דּä\":[]}",
+      "sha256": "916762aeafa6381c093db6a66e6f0caadd355bee2a3bd546ef2bc7b9cc96c363"
+    },
+    {
+      "name": "generated/14",
+      "payload": {
+        "0€דּ": "b\\-z\u0000部",
+        "9á": "9\n0\"zä",
+        "́-": true,
+        "z": [
+          [
+            [
+              "",
+              " \"\"",
+              false
+            ],
+            "bä部z\n",
+            "/az部9"
+          ],
+          null
+        ]
+      },
+      "canonical": "{\"0€דּ\":\"b\\\\-z\\u0000部\",\"9á\":\"9\\n0\\\"zä\",\"z\":[[[\"\",\" \\\"\\\"\",false],\"bä部z\\n\",\"/az部9\"],null],\"́-\":true}",
+      "sha256": "63719ca74671f2c45dde899d841c65572b7b717f1fc3abde77575e70cc030fb0"
+    },
+    {
+      "name": "generated/15",
+      "payload": {
+        "": [
+          false,
+          "0部😀"
+        ]
+      },
+      "canonical": "{\"\":[false,\"0部😀\"]}",
+      "sha256": "9ed4169ac97a651b660941dceab7c7fdbc172d15b552d40671981afee08f3fae"
+    },
+    {
+      "name": "generated/16",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/17",
+      "payload": {
+        "zäדּä": [
+          null,
+          null,
+          false
+        ],
+        "Á_ä": [
+          "á",
+          -1
+        ]
+      },
+      "canonical": "{\"Á_ä\":[\"á\",-1],\"zäדּä\":[null,null,false]}",
+      "sha256": "b75ee4f8bc584ff603dc287f6605fa1dec43b9667e4c3532a20b05d17490be70"
+    },
+    {
+      "name": "generated/18",
+      "payload": {
+        "b0́": "_€דּ_\"",
+        "9😀_ ": "9/ä😀\t/דּ"
+      },
+      "canonical": "{\"9😀_ \":\"9/ä😀\\t/דּ\",\"b0́\":\"_€דּ_\\\"\"}",
+      "sha256": "03ab6ef54792ff69268592a488217c035cef580f2722e05bc5c6d1223662b090"
+    },
+    {
+      "name": "generated/19",
+      "payload": {
+        "😀": false,
+        "́😀": true,
+        "ää_דּ": null
+      },
+      "canonical": "{\"ää_דּ\":null,\"́😀\":true,\"😀\":false}",
+      "sha256": "3fcf66e5972efe08fc145d957d4da7335a17a653ca5ae1574ea6b12fe5213abc"
+    },
+    {
+      "name": "generated/20",
+      "payload": {
+        "": "\u0000😀",
+        "0b": null,
+        "a": []
+      },
+      "canonical": "{\"\":\"\\u0000😀\",\"0b\":null,\"a\":[]}",
+      "sha256": "fad7a1ce679356572987d6cff6db45276c8a16caacd23cad1c6028a54d708c86"
+    },
+    {
+      "name": "generated/21",
+      "payload": {
+        "-": [],
+        "": "😀€\n/z-",
+        "דּäדּA": "0́\n😀\n",
+        "ä": "\t/A 9A"
+      },
+      "canonical": "{\"\":\"😀€\\n/z-\",\"-\":[],\"ä\":\"\\t/A 9A\",\"דּäדּA\":\"0́\\n😀\\n\"}",
+      "sha256": "d4ef44e0aef8684d352daaaa733cabb529f96aab40ae0b88d5ea023a8762f96f"
+    },
+    {
+      "name": "generated/22",
+      "payload": {
+        "- ́": true,
+        "_": "😀9_b",
+        "bדּ-_": -9007199254740991,
+        "": "́",
+        "€́ a": "😀\n"
+      },
+      "canonical": "{\"\":\"́\",\"- ́\":true,\"_\":\"😀9_b\",\"bדּ-_\":-9007199254740991,\"€́ a\":\"😀\\n\"}",
+      "sha256": "d65df6e136dd2a4b0af083005de00a91deaa90cbfa99e8bf2dce62f35d4da360"
+    },
+    {
+      "name": "generated/23",
+      "payload": {
+        "": "",
+        " A9": null,
+        "9a": -1,
+        "ä9": [
+          [],
+          null
+        ]
+      },
+      "canonical": "{\"\":\"\",\" A9\":null,\"9a\":-1,\"ä9\":[[],null]}",
+      "sha256": "30a537d132af468d5ce6c72aa962cbe2decf8ddf7337c9dd7afcb3a23f2e7e77"
+    },
+    {
+      "name": "generated/24",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/25",
+      "payload": {
+        "A😀 ": false,
+        "דּדּ́😀": {
+          "az": 1,
+          "0-": -1,
+          "": null,
+          "́דּ€€": "9דּ\" _",
+          "-": "A\r\ŕ\"דּä"
+        },
+        "": "部😀\\",
+        "😀0דּ": "A -aA"
+      },
+      "canonical": "{\"\":\"部😀\\\\\",\"A😀 \":false,\"😀0דּ\":\"A -aA\",\"דּדּ́😀\":{\"\":null,\"-\":\"A\\r\\ŕ\\\"דּä\",\"0-\":-1,\"az\":1,\"́דּ€€\":\"9דּ\\\" _\"}}",
+      "sha256": "d7c7374e0328629523d1c1b1655c6ad5dea147f47d277d04e7194d3437fba0ff"
+    },
+    {
+      "name": "generated/26",
+      "payload": {
+        "": null,
+        "09b": null,
+        "9-": {
+          "ä _́": "ä€\u0000a 部bb",
+          "zz ä": {
+            "0A": [
+              "\n€ ä́"
+            ]
+          },
+          "0äדּb": [
+            [
+              true,
+              null
+            ],
+            "/\t́ää-"
+          ],
+          "--": true,
+          "a€A": {
+            "9": "\u001fäa",
+            "": "zä\"",
+            "ä": null,
+            " דּ דּ": [
+              " 0部 0/",
+              -1
+            ]
+          }
+        },
+        "b": [
+          [],
+          "דּb😀-09b"
+        ],
+        "€😀€_": {
+          "A": "\n-0\t",
+          " €ä": true,
+          "": "部\r-a\u0000b"
+        }
+      },
+      "canonical": "{\"\":null,\"09b\":null,\"9-\":{\"--\":true,\"0äדּb\":[[true,null],\"/\\t́ää-\"],\"a€A\":{\"\":\"zä\\\"\",\" דּ דּ\":[\" 0部 0/\",-1],\"9\":\"\\u001fäa\",\"ä\":null},\"zz ä\":{\"0A\":[\"\\n€ ä́\"]},\"ä _́\":\"ä€\\u0000a 部bb\"},\"b\":[[],\"דּb😀-09b\"],\"€😀€_\":{\"\":\"部\\r-a\\u0000b\",\" €ä\":true,\"A\":\"\\n-0\\t\"}}",
+      "sha256": "ee88136f0372c8efd47da6c50aa1d9bc8fe9dcecb0ad1622516034658755a4d2"
+    },
+    {
+      "name": "generated/27",
+      "payload": {
+        "": {
+          "0😀_": {
+            "ä ": {
+              "A": null
+            },
+            "": []
+          },
+          "ä": null,
+          "-a0": " \nba€\r/\t",
+          "A9": -1
+        },
+        "😀äb€": "9_\\b",
+        "z0": [
+          "\t0 _",
+          true
+        ],
+        "דּ": "部 0_\u0000"
+      },
+      "canonical": "{\"\":{\"-a0\":\" \\nba€\\r/\\t\",\"0😀_\":{\"\":[],\"ä \":{\"A\":null}},\"A9\":-1,\"ä\":null},\"z0\":[\"\\t0 _\",true],\"😀äb€\":\"9_\\\\b\",\"דּ\":\"部 0_\\u0000\"}",
+      "sha256": "b92e21ccf3c86fb6411a0a6e8c98d6c04fa1d9f8e4ad498db83c967d64606429"
+    },
+    {
+      "name": "generated/28",
+      "payload": {
+        "_b": 1,
+        "aA": [
+          [
+            [
+              "9"
+            ]
+          ],
+          9007199254740991
+        ],
+        "😀_-a": false,
+        "": "-\\\u001fz\r",
+        "ä́": null
+      },
+      "canonical": "{\"\":\"-\\\\\\u001fz\\r\",\"_b\":1,\"aA\":[[[\"9\"]],9007199254740991],\"ä́\":null,\"😀_-a\":false}",
+      "sha256": "65e967d1662ec627dee18b05e509eef1131fccb7f554fd1938abe0c838986fcf"
+    },
+    {
+      "name": "generated/29",
+      "payload": {
+        "ab́": [],
+        "zדּ": null,
+        "-äדּ": null,
+        "a": false,
+        "_": null
+      },
+      "canonical": "{\"-äדּ\":null,\"_\":null,\"a\":false,\"ab́\":[],\"zדּ\":null}",
+      "sha256": "803120b56f8bed41ea7e993f921bad1425ccb3ce4a71e5e257264a526a2cb1b5"
+    },
+    {
+      "name": "generated/30",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/31",
+      "payload": {
+        "A-€": -1,
+        " 0b": true
+      },
+      "canonical": "{\" 0b\":true,\"A-€\":-1}",
+      "sha256": "028f00d4926e09549f009c29027feda7017fb01390cecc1119af87664bd5d66c"
+    },
+    {
+      "name": "generated/32",
+      "payload": {
+        "Aä0€": null,
+        "ää9": {
+          "_z": [
+            false
+          ],
+          "Á 9": "0 -\u001f\r部z\n",
+          "-דּ": null,
+          "": true
+        }
+      },
+      "canonical": "{\"Aä0€\":null,\"ää9\":{\"\":true,\"-דּ\":null,\"Á 9\":\"0 -\\u001f\\r部z\\n\",\"_z\":[false]}}",
+      "sha256": "7d28267d7227168bf6e6eea80ce316d5cad51362c36cf68771ef3967d7bbf288"
+    },
+    {
+      "name": "generated/33",
+      "payload": {
+        "9b": false,
+        "bä9😀": false,
+        "_😀": "😀\n\"\\\n😀",
+        " 0a": {},
+        "😀9aA": "́\"b_"
+      },
+      "canonical": "{\" 0a\":{},\"9b\":false,\"_😀\":\"😀\\n\\\"\\\\\\n😀\",\"bä9😀\":false,\"😀9aA\":\"́\\\"b_\"}",
+      "sha256": "fe6b55dc6b33453b487b93f2027d7afd9d09bd167ec626b1e798721e2c90f7a9"
+    },
+    {
+      "name": "generated/34",
+      "payload": {},
+      "canonical": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "generated/35",
+      "payload": {
+        "ä9": "9-",
+        "9": 0
+      },
+      "canonical": "{\"9\":0,\"ä9\":\"9-\"}",
+      "sha256": "59983d7aed85d6d1a5c1d8f088f2ebaeeb49ab594a93ab8a8069a9a22c7b2a27"
+    },
+    {
+      "name": "generated/36",
+      "payload": {
+        "AbA": false
+      },
+      "canonical": "{\"AbA\":false}",
+      "sha256": "eae9659cf7697a99d4dfeabbd7e0ba75e8fa1283587faebc7bd6a9f60a33ed09"
+    },
+    {
+      "name": "generated/37",
+      "payload": {
+        "ä": "a",
+        "́0": "部דּ"
+      },
+      "canonical": "{\"ä\":\"a\",\"́0\":\"部דּ\"}",
+      "sha256": "e7116a50be48bd194f04a6a64f99838d1008a2bb0329ae8010fe733a581f2285"
+    },
+    {
+      "name": "generated/38",
+      "payload": {
+        "-A": -9007199254740991,
+        "": null,
+        "_0Aä": false
+      },
+      "canonical": "{\"\":null,\"-A\":-9007199254740991,\"_0Aä\":false}",
+      "sha256": "220bccb8cf214fda77c44f2ab4546bdda5ba5756faf2a6fa886728b8fc411d4c"
+    },
+    {
+      "name": "generated/39",
+      "payload": {
+        "-": [
+          "€/"
+        ],
+        " 9": [],
+        "ä_דּ": -1,
+        "דּדּ9": "_\""
+      },
+      "canonical": "{\" 9\":[],\"-\":[\"€/\"],\"ä_דּ\":-1,\"דּדּ9\":\"_\\\"\"}",
+      "sha256": "6beaa26ecf5d9c4a365ba1063058fc39ce8cf8bc2672c08768dea589b3219794"
+    }
   ]
 }
