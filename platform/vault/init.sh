@@ -9,6 +9,8 @@
 #   - the gateway's Internal_Principal signing key (transit/keys/internal-principal, ed25519)
 #   - kv/platform/redis/broker and kv/platform/redis/cache (one local Redis, logical DB 0 and 1)
 #   - kv/platform/storage/settings (endpoint, region garage, path-style)
+#   - kv/platform/api/cursor-signing (kid, key: a random 32-byte HMAC key for list cursors, task 4.8; generated here and
+#     never printed)
 #   - kv/platform/postgres/<role> for each per-context login role of the PostgreSQL bootstrap (task 1.3)
 #   - kv/tenants/<tenantId>/storage/legacy-integration and .../data-readiness (the two Garage keys, identical
 #     for every seed tenant because Garage cannot scope keys by prefix: the named dev limitation, ADR-020)
@@ -60,6 +62,11 @@ ensure_transit_key internal-principal ed25519
 ensure_kv platform/redis/broker url="redis://default:${REDIS_PASSWORD}@redis:6379/0"
 ensure_kv platform/redis/cache url="redis://default:${REDIS_PASSWORD}@redis:6379/1"
 ensure_kv platform/storage/settings endpoint="http://garage:3900" region="garage" pathStyle="true"
+if ! vault kv get -mount=kv platform/api/cursor-signing >/dev/null 2>&1; then
+  cursor_key=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
+  ensure_kv platform/api/cursor-signing kid="k1" key="$cursor_key"
+  unset cursor_key
+fi
 ensure_kv platform/postgres/data_readiness username="data_readiness" password="${PG_DATA_READINESS_PASSWORD}" host="postgres" port="5432" database="autoreliance"
 ensure_kv platform/postgres/legacy_integration username="legacy_integration" password="${PG_LEGACY_INTEGRATION_PASSWORD}" host="postgres" port="5432" database="autoreliance"
 ensure_kv platform/postgres/integration username="integration" password="${PG_INTEGRATION_PASSWORD}" host="postgres" port="5432" database="autoreliance"

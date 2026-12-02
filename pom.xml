@@ -23,6 +23,7 @@
     <module>libs/java/inbox</module>
     <module>libs/java/tenancy</module>
     <module>libs/java/observability</module>
+    <module>libs/java/api</module>
     <module>services/legacy-integration</module>
     <module>services/integration-intelligence</module>
     <module>services/configuration-assurance</module>
