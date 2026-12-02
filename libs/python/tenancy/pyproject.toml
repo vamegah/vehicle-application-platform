@@ -28,9 +28,12 @@ db = [
 test = [
     "fastapi==0.165.0",
     "httpx==0.29.0",
+    # Task 4.10: property tests (Hypothesis and its one dependency).
+    "hypothesis==6.170.17",
     "psycopg==3.3.9",
     "psycopg-binary==3.3.9",
     "pytest==9.2.0",
+    "sortedcontainers==2.4.0",
     "testcontainers==4.15.0",
 ]
 [tool.setuptools.packages.find]

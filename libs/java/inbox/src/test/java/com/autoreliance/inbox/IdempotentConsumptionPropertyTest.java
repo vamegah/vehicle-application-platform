@@ -73,9 +73,7 @@ class IdempotentConsumptionPropertyTest {
     static void start() throws Exception {
         pg = BootstrappedPostgres.shared();
         try (Connection c = as(SCHEMA); Statement s = c.createStatement()) {
-            for (String file : List.of("V1__baseline.sql", "V2__outbox_relay.sql", "V3__inbox_key.sql")) {
-                s.execute(Files.readString(REPO.resolve("services/configuration-assurance/src/main/resources/db/migration/configuration/" + file)));
-            }
+            SchemaMigrations.ensure(c, SCHEMA, "services/configuration-assurance/src/main/resources/db/migration/configuration");
             s.execute("CREATE TABLE configuration.idempotency_probe (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, event_id uuid NOT NULL)");
             s.execute("SELECT platform.enable_tenant_rls('configuration.idempotency_probe')");
         }
