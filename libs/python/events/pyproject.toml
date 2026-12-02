@@ -20,8 +20,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Task 4.2: the transactional outbox (autoreliance_events.outbox). confluent-kafka approved by the user on 2026-12-02.
+outbox = [
+    "confluent-kafka==2.16.2",
+    "psycopg==3.3.9",
+    "psycopg-binary==3.3.9",
+]
 test = [
+    "confluent-kafka==2.16.2",
+    "psycopg==3.3.9",
+    "psycopg-binary==3.3.9",
     "pytest==9.2.0",
+    "testcontainers==4.15.0",
 ]
 
 [tool.setuptools.packages.find]

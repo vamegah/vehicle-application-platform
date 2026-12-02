@@ -12,6 +12,10 @@
 -- (data-platform: data_readiness + legacy_integration; integration-config: integration + configuration).
 -- The audit schema also has the application role audit_app with INSERT and SELECT only (Req 16.4).
 -- The schema `platform` holds only the shared RLS function; it has no tables.
+-- Outbox relay roles (task 4.2): <context>_relay for each context with an outbox. A relay publishes the events of every
+-- tenant, so it cannot run under the tenant policy. Each relay role gets USAGE on its own schema here and, from the
+-- context's migration, SELECT and UPDATE (published_at, attempts, last_error) on that schema's outbox with a policy
+-- that admits every tenant's row of that one table. It has no privilege on any other table or schema.
 
 \set ON_ERROR_STOP on
 
@@ -22,7 +26,7 @@ SELECT format(
        CREATE ROLE %1$I LOGIN;
      END IF;
    END $do$;', r) AS stmt
-FROM unnest(ARRAY['data_readiness', 'legacy_integration', 'integration', 'configuration', 'release', 'audit', 'audit_app']) AS r
+FROM unnest(ARRAY['data_readiness', 'legacy_integration', 'integration', 'configuration', 'release', 'audit', 'audit_app', 'data_readiness_relay', 'legacy_integration_relay', 'integration_relay', 'configuration_relay', 'release_relay']) AS r
 \gexec
 
 ALTER ROLE data_readiness     LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'data_readiness_password';
@@ -32,11 +36,16 @@ ALTER ROLE configuration      LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERI
 ALTER ROLE release            LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'release_password';
 ALTER ROLE audit              LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'audit_password';
 ALTER ROLE audit_app          LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'audit_app_password';
+ALTER ROLE data_readiness_relay     LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'data_readiness_relay_password';
+ALTER ROLE legacy_integration_relay LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'legacy_integration_relay_password';
+ALTER ROLE integration_relay        LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'integration_relay_password';
+ALTER ROLE configuration_relay      LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'configuration_relay_password';
+ALTER ROLE release_relay            LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'release_relay_password';
 
 -- Database: only the platform roles may connect; nobody else gets default privileges.
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) \gexec
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), r)
-FROM unnest(ARRAY['data_readiness', 'legacy_integration', 'integration', 'configuration', 'release', 'audit', 'audit_app']) AS r
+FROM unnest(ARRAY['data_readiness', 'legacy_integration', 'integration', 'configuration', 'release', 'audit', 'audit_app', 'data_readiness_relay', 'legacy_integration_relay', 'integration_relay', 'configuration_relay', 'release_relay']) AS r
 \gexec
 
 -- The public schema holds extensions only (pgvector). Nobody may create objects in it.
@@ -58,6 +67,11 @@ SELECT format('ALTER ROLE %1$I SET search_path = %1$I, public', r)
 FROM unnest(ARRAY['data_readiness', 'legacy_integration', 'integration', 'configuration', 'release', 'audit']) AS r
 \gexec
 ALTER ROLE audit_app SET search_path = audit, public;
+
+-- Relay roles: USAGE on their own schema only (table grants and the relay policy come with the outbox migration).
+SELECT format('GRANT USAGE ON SCHEMA %I TO %I', s, s || '_relay'), format('ALTER ROLE %I SET search_path = %I, public', s || '_relay', s)
+FROM unnest(ARRAY['data_readiness', 'legacy_integration', 'integration', 'configuration', 'release']) AS s
+\gexec
 
 -- Audit application role: INSERT and SELECT only, on every table the audit role creates (now or later).
 GRANT USAGE ON SCHEMA audit TO audit_app;

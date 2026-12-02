@@ -12,4 +12,9 @@ psql -v ON_ERROR_STOP=1 --no-psqlrc -q \
   -v release_password="$PG_RELEASE_PASSWORD" \
   -v audit_password="$PG_AUDIT_PASSWORD" \
   -v audit_app_password="$PG_AUDIT_APP_PASSWORD" \
+  -v data_readiness_relay_password="$PG_DATA_READINESS_RELAY_PASSWORD" \
+  -v legacy_integration_relay_password="$PG_LEGACY_INTEGRATION_RELAY_PASSWORD" \
+  -v integration_relay_password="$PG_INTEGRATION_RELAY_PASSWORD" \
+  -v configuration_relay_password="$PG_CONFIGURATION_RELAY_PASSWORD" \
+  -v release_relay_password="$PG_RELEASE_RELAY_PASSWORD" \
   -f /bootstrap/bootstrap.sql

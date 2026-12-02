@@ -295,7 +295,8 @@ class ComposeSmoke(unittest.TestCase):
 
     # --------------------------------------------------------------------------------------- PostgreSQL (task 1.3)
 
-    PG_ROLES = ("data_readiness", "legacy_integration", "integration", "configuration", "release", "audit", "audit_app")
+    PG_ROLES = ("data_readiness", "legacy_integration", "integration", "configuration", "release", "audit", "audit_app",
+                "data_readiness_relay", "legacy_integration_relay", "integration_relay", "configuration_relay", "release_relay")
 
     @staticmethod
     def pg_variable(role: str) -> str:
@@ -314,7 +315,7 @@ class ComposeSmoke(unittest.TestCase):
     def test_16_bootstrap_created_each_context_schema_and_login_role(self):
         for role in self.PG_ROLES:
             with self.subTest(role=role):
-                own = "audit" if role == "audit_app" else role
+                own = "audit" if role == "audit_app" else role.removesuffix("_relay")
                 proc = self.psql_as(role, f"SELECT has_schema_privilege('{own}', 'USAGE')")
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(proc.stdout.strip(), "t")

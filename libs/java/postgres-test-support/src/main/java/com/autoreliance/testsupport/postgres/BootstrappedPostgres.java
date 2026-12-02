@@ -24,7 +24,8 @@ public final class BootstrappedPostgres {
 
     /** Every login role the bootstrap creates. */
     public static final List<String> LOGIN_ROLES = List.of("data_readiness", "legacy_integration", "integration",
-            "configuration", "release", "audit", "audit_app");
+            "configuration", "release", "audit", "audit_app",
+            "data_readiness_relay", "legacy_integration_relay", "integration_relay", "configuration_relay", "release_relay");
 
     private static BootstrappedPostgres shared;
 
