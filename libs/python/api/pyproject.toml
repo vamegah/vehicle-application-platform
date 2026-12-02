@@ -1,0 +1,25 @@
+# Shared API response library, Python (task 4.8). Standard library only at runtime; FastAPI integration in the
+# `fastapi` extra. Exact pins with rows in DEPENDENCIES.lock.md.
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "autoreliance-api"
+version = "0.1.0"
+description = "AutoReliance AI response envelope, problem+json, and signed cursor pagination"
+requires-python = "==3.12.*"
+dependencies = []
+[project.optional-dependencies]
+fastapi = [
+    "fastapi==0.165.0",
+]
+test = [
+    "fastapi==0.165.0",
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+]
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

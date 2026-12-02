@@ -34,6 +34,7 @@ JAVA_MODULES = (
     "libs/java/inbox",
     "libs/java/tenancy",
     "libs/java/observability",
+    "libs/java/api",
     "services/legacy-integration",
     "services/integration-intelligence",
     "services/configuration-assurance",
@@ -47,6 +48,7 @@ PYTHON_MODULES = (
     "libs/python/events",
     "libs/python/tenancy",
     "libs/python/observability",
+    "libs/python/api",
     "services/data-readiness",
     "services/release-assurance/inference-sidecar",
 )
