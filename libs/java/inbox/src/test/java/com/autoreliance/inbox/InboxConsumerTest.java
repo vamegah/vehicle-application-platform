@@ -656,7 +656,8 @@ class InboxConsumerTest {
             InboxConsumer ic = new InboxConsumer(contextDataSource, s, () -> Set.of(UUID.fromString(tenant)), kc, producer, new ProbeHandler());
             ic.subscribe();
             long deadline = System.currentTimeMillis() + 30_000;
-            while (kc.assignment().isEmpty() && System.currentTimeMillis() < deadline) {
+            while (!kc.assignment().stream().map(TopicPartition::topic).collect(java.util.stream.Collectors.toSet())
+                    .equals(Set.of(l.topic(), second)) && System.currentTimeMillis() < deadline) {
                 ic.pollOnce(Duration.ofMillis(200));
             }
             Set<String> topics = ConsumerGroupSubscriptions.subscribedTopics(admin, l.group(), Duration.ofSeconds(30));
