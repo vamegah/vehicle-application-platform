@@ -18,3 +18,6 @@ platform/.env
 *.tfstate
 *.tfstate.*
 *.tfplan
+# Property-test example databases (task 4.6): Hypothesis and jqwik keep failing examples locally.
+.hypothesis/
+.jqwik-database
