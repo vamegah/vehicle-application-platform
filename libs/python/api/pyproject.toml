@@ -16,7 +16,10 @@ fastapi = [
 test = [
     "fastapi==0.165.0",
     "httpx==0.29.0",
+    # Task 4.9: property tests (Hypothesis and its one dependency).
+    "hypothesis==6.170.17",
     "pytest==9.2.0",
+    "sortedcontainers==2.4.0",
 ]
 [tool.setuptools.packages.find]
 where = ["src"]
