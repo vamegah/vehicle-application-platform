@@ -5,12 +5,13 @@ The principal is any object with a `tenant_id` (an autoreliance_tenancy.TenantPr
 packages are not published to a package index, so this package does not import autoreliance-tenancy."""
 from .cursors import DEFAULT_TTL, MAX_LENGTH, CursorCodec, codec_from_fields
 from .envelope import envelope, page
+from .pagination import Walk, assert_rejected_for_other_tenant, walk
 from .paging import DEFAULT_LIMIT, MAX_LIMIT, PageRequest, parse_page
 from .problems import (BASE, CONTENT_TYPE, NOT_FOUND_DETAIL, ApiError, FieldError, ProblemType, from_exception, not_found,
                        problem)
 
 __all__ = [
     "DEFAULT_TTL", "MAX_LENGTH", "CursorCodec", "codec_from_fields", "envelope", "page", "DEFAULT_LIMIT", "MAX_LIMIT",
-    "PageRequest", "parse_page", "BASE", "CONTENT_TYPE", "NOT_FOUND_DETAIL", "ApiError", "FieldError", "ProblemType",
+    "PageRequest", "parse_page", "Walk", "assert_rejected_for_other_tenant", "walk", "BASE", "CONTENT_TYPE", "NOT_FOUND_DETAIL", "ApiError", "FieldError", "ProblemType",
     "from_exception", "not_found", "problem",
 ]
