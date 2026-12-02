@@ -1,0 +1,183 @@
+package com.autoreliance.tenancy;
+
+import static com.autoreliance.tenancy.Tokens.TENANT_A;
+import static com.autoreliance.tenancy.Tokens.TENANT_B;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.JsonNode;
+
+/** Unit tests of the HTTP filter (task 4.4): bare header, header-versus-principal mismatch, operator routes. */
+class PrincipalFilterTest {
+
+    static final String AUD = "release-assurance";
+    static final String HEALTH = "/api/v1/release-assurance/health";
+    final Tokens tokens = Tokens.generate("internal-principal:1");
+    final List<Rejection> rejections = new ArrayList<>();
+    final PrincipalFilter filter = new PrincipalFilter(tokens.verifier(), AUD, Set.of(HEALTH), rejections::add);
+
+    record Result(MockHttpServletResponse response, RequestPrincipal seen, boolean reached) {
+        JsonNode problem() {
+            return Tokens.MAPPER.readTree(response.getContentAsByteArray());
+        }
+    }
+
+    Result call(String path, String bearer, String... tenantHeaders) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", path);
+        if (bearer != null) {
+            req.addHeader("Authorization", "Bearer " + bearer);
+        }
+        for (String h : tenantHeaders) {
+            req.addHeader(PrincipalFilter.TENANT_HEADER, h);
+        }
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        AtomicReference<RequestPrincipal> seen = new AtomicReference<>();
+        boolean[] reached = {false};
+        MockFilterChain chain = new MockFilterChain(new jakarta.servlet.http.HttpServlet() {
+            @Override
+            protected void service(jakarta.servlet.http.HttpServletRequest r, jakarta.servlet.http.HttpServletResponse s) {
+                reached[0] = true;
+                seen.set(PrincipalContext.current().orElse(null));
+            }
+        });
+        filter.doFilter(req, res, chain);
+        assertThat(PrincipalContext.current()).as("cleared after the request").isEmpty();
+        return new Result(res, seen.get(), reached[0]);
+    }
+
+    static void problem(Result r, int status) {
+        assertThat(r.reached()).isFalse();
+        assertThat(r.response().getStatus()).isEqualTo(status);
+        assertThat(r.response().getContentType()).isEqualTo("application/problem+json");
+        assertThat(r.problem().get("status").asInt()).isEqualTo(status);
+    }
+
+    @Test
+    void theHealthProbeNeedsNoPrincipal() throws Exception {
+        assertThat(call(HEALTH, null).reached()).isTrue();
+    }
+
+    @Test
+    void aValidPrincipalIsBoundForTheRequest() throws Exception {
+        Result r = call("/api/v1/release-assurance/verdicts", tokens.tenantToken(TENANT_A, AUD), TENANT_A);
+        assertThat(r.reached()).isTrue();
+        assertThat(r.seen()).isInstanceOfSatisfying(TenantPrincipal.class, t -> assertThat(t.tenantId()).isEqualTo(UUID.fromString(TENANT_A)));
+        assertThat(rejections).isEmpty();
+    }
+
+    @Test
+    void aBareTenantHeaderWithoutAPrincipalIsRejected() throws Exception {
+        Result r = call("/api/v1/release-assurance/verdicts", null, TENANT_A);
+        problem(r, 401);
+        assertThat(r.problem().get("detail").asString()).contains("bare X-Tenant-Id");
+        assertThat(r.response().getHeader("WWW-Authenticate")).isEqualTo("Bearer");
+        assertThat(rejections).singleElement().satisfies(x -> {
+            assertThat(x.kind()).isEqualTo(Rejection.Kind.UNAUTHENTICATED);
+            assertThat(x.claimedTenant()).isEqualTo(TENANT_A);
+        });
+    }
+
+    @Test
+    void noPrincipalOrAnInvalidOneIsRejected() throws Exception {
+        problem(call("/api/v1/release-assurance/verdicts", null), 401);
+        problem(call("/api/v1/release-assurance/verdicts", "garbage"), 401);
+        problem(call("/api/v1/release-assurance/verdicts", tokens.tenantToken(TENANT_A, "data-readiness")), 401);
+        problem(call("/api/v1/release-assurance/verdicts", Tokens.generate("internal-principal:1").tenantToken(TENANT_A, AUD)), 401);
+        assertThat(rejections).hasSize(4).allSatisfy(x -> assertThat(x.kind()).isEqualTo(Rejection.Kind.UNAUTHENTICATED));
+    }
+
+    @Test
+    void twoAuthorizationHeadersAreRejected() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/release-assurance/verdicts");
+        req.addHeader("Authorization", "Bearer " + tokens.tenantToken(TENANT_A, AUD));
+        req.addHeader("Authorization", "Bearer " + tokens.tenantToken(TENANT_B, AUD));
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, new MockFilterChain());
+        assertThat(res.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void aTenantHeaderThatDiffersFromThePrincipalIsRejected() throws Exception {
+        Result r = call("/api/v1/release-assurance/verdicts", tokens.tenantToken(TENANT_A, AUD), TENANT_B);
+        problem(r, 403);
+        assertThat(rejections).singleElement().satisfies(x -> {
+            assertThat(x.kind()).isEqualTo(Rejection.Kind.TENANT_MISMATCH);
+            assertThat(x.principalTenant()).isEqualTo(TENANT_A);
+            assertThat(x.claimedTenant()).isEqualTo(TENANT_B);
+        });
+        problem(call("/api/v1/release-assurance/verdicts", tokens.tenantToken(TENANT_A, AUD), TENANT_A, TENANT_B), 403);
+    }
+
+    @Test
+    void aPrincipalWithNoTenantCannotCallATenantRoute() throws Exception {
+        Result r = call("/api/v1/release-assurance/verdicts", tokens.operatorToken(TENANT_A, AUD));
+        problem(r, 403);
+        assertThat(rejections).singleElement().satisfies(x -> assertThat(x.kind()).isEqualTo(Rejection.Kind.NO_TENANT));
+    }
+
+    // ------------------------------------------------------------------ /admin/*
+
+    @Test
+    void anOperatorReachesAnAdminRouteAndTheTargetIsNeverTheCallerTenant() throws Exception {
+        AtomicReference<Throwable> tenantRead = new AtomicReference<>();
+        AtomicReference<UUID> target = new AtomicReference<>();
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/admin/v1/layout-cache/" + TENANT_B);
+        req.addHeader("Authorization", "Bearer " + tokens.operatorToken(TENANT_B, AUD));
+        filter.doFilter(req, new MockHttpServletResponse(), new MockFilterChain(new jakarta.servlet.http.HttpServlet() {
+            @Override
+            protected void service(jakarta.servlet.http.HttpServletRequest r, jakarta.servlet.http.HttpServletResponse s) {
+                assertThat(PrincipalContext.tenant()).isEmpty();
+                try {
+                    PrincipalContext.requireTenantId();
+                } catch (MissingTenantException e) {
+                    tenantRead.set(e);
+                }
+                target.set(PrincipalContext.operator().orElseThrow().targetTenantId().orElseThrow());
+            }
+        }));
+        assertThat(tenantRead.get()).as("the caller-tenant accessor refuses an operator").isInstanceOf(MissingTenantException.class);
+        assertThat(target.get()).isEqualTo(UUID.fromString(TENANT_B));
+        assertThat(rejections).isEmpty();
+    }
+
+    @Test
+    void aTenantPrincipalCannotCallAnAdminRoute() throws Exception {
+        problem(call("/admin/v1/layout/" + TENANT_A, tokens.tenantToken(TENANT_A, AUD)), 403);
+        assertThat(rejections).singleElement().satisfies(x -> assertThat(x.kind()).isEqualTo(Rejection.Kind.NOT_OPERATOR));
+    }
+
+    @Test
+    void anOperatorTargetThatDiffersFromThePathIsRejected() throws Exception {
+        problem(call("/admin/v1/layout/" + TENANT_A, tokens.operatorToken(TENANT_B, AUD)), 403);
+        problem(call("/admin/v1/layout/" + TENANT_A, tokens.operatorToken(null, AUD)), 403);
+        problem(call("/admin/v1/layout/" + TENANT_A, tokens.operatorToken(TENANT_A, AUD), TENANT_A), 403);
+        assertThat(rejections).hasSize(3);
+    }
+
+    // ------------------------------------------------------------------ in-process calls
+
+    @Test
+    void anInProcessCrossContextCallWithAMismatchedTenantIsRejected() throws Exception {
+        RequestPrincipal principal = tokens.verifier().verify(tokens.tenantToken(TENANT_A, AUD), AUD);
+        assertThat(TenantGuard.receiveInProcess(principal, TENANT_A, "integration-intelligence").tenantId())
+                .isEqualTo(UUID.fromString(TENANT_A));
+        assertThatThrownBy(() -> TenantGuard.receiveInProcess(principal, TENANT_B, "integration-intelligence"))
+                .isInstanceOf(TenantMismatchException.class).hasMessageContaining(TENANT_B);
+        RequestPrincipal operator = tokens.verifier().verify(tokens.operatorToken(TENANT_A, AUD), AUD);
+        assertThatThrownBy(() -> TenantGuard.receiveInProcess(operator, TENANT_A, "integration-intelligence"))
+                .isInstanceOf(MissingTenantException.class);
+        assertThatThrownBy(() -> TenantGuard.requireAuthorized(Set.of(UUID.fromString(TENANT_A)), UUID.fromString(TENANT_B)))
+                .isInstanceOf(TenantMismatchException.class);
+        assertThatThrownBy(() -> TenantGuard.requireSameTenant((TenantPrincipal) principal, TENANT_B, "event tenantId"))
+                .isInstanceOf(TenantMismatchException.class);
+    }
+}

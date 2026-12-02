@@ -1,0 +1,151 @@
+package com.autoreliance.tenancy.graph;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.Driver;
+import org.neo4j.driver.GraphDatabase;
+import org.neo4j.driver.Record;
+import org.neo4j.driver.Session;
+import org.neo4j.driver.types.Node;
+import org.neo4j.driver.types.Path.Segment;
+import org.testcontainers.neo4j.Neo4jContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Task 4.4 Testcontainers tests (the Neo4j image of platform/docker-compose.yml) of the tenant-scoped Cypher builder:
+ * tenant A cannot read tenant B's nodes, a neighbourhood never crosses into another tenant even over a stray edge, and
+ * the builder accepts no free-form identifiers. All data is fictional.
+ */
+class TenantGraphTest {
+
+    static final UUID A = UUID.fromString("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d");
+    static final UUID B = UUID.fromString("7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910");
+    static final GraphVocabulary VOCAB = GraphVocabulary.of(Set.of("Vehicle", "Ecu"), Set.of("HAS_ECU"));
+    static final Path REPO = Path.of("").toAbsolutePath().getParent().getParent().getParent();
+    static Neo4jContainer neo4j;
+    static Driver driver;
+    static TenantGraph graph;
+
+    static String composeImage(String service) throws Exception {
+        String compose = Files.readString(REPO.resolve("platform/docker-compose.yml"));
+        Matcher m = Pattern.compile("(?m)^  " + Pattern.quote(service) + ":\\s*\\R(?:\\s+profiles:.*\\R)?(?:\\s+#.*\\R)*\\s+image:\\s*(\\S+)")
+                .matcher(compose);
+        if (!m.find()) {
+            throw new IllegalStateException("no " + service + " image");
+        }
+        return m.group(1);
+    }
+
+    @BeforeAll
+    static void start() throws Exception {
+        String credential = UUID.randomUUID().toString();
+        neo4j = new Neo4jContainer(DockerImageName.parse(composeImage("neo4j")).asCompatibleSubstituteFor("neo4j")).withAdminPassword(credential);
+        neo4j.start();
+        driver = GraphDatabase.driver(neo4j.getBoltUrl(), AuthTokens.basic("neo4j", credential));
+        graph = new TenantGraph(driver);
+        for (UUID t : List.of(A, B)) {
+            TenantCypher q = TenantCypher.forTenant(t, VOCAB);
+            graph.write(q.mergeNode("Vehicle", Map.of("canonicalId", "veh-1"), Map.of("modelYear", 2026L, "note", "fictional")));
+            graph.write(q.mergeNode("Ecu", Map.of("canonicalId", "ecu-1"), Map.of("firmware", "fw-" + t)));
+            graph.write(q.mergeRelationship("Vehicle", Map.of("canonicalId", "veh-1"), "HAS_ECU", "Ecu", Map.of("canonicalId", "ecu-1"), Map.of()));
+        }
+        // A stray edge from tenant A's vehicle to a tenant B node, written around the builder (a bug or bad data).
+        try (Session s = driver.session()) {
+            s.run("MATCH (a:Vehicle {tenantId: $a, canonicalId: 'veh-1'}), (b:Ecu {tenantId: $b, canonicalId: 'ecu-1'}) "
+                    + "CREATE (a)-[:HAS_ECU {tenantId: $a}]->(b)", Map.of("a", A.toString(), "b", B.toString())).consume();
+        }
+    }
+
+    @AfterAll
+    static void stop() {
+        if (driver != null) {
+            driver.close();
+        }
+        if (neo4j != null) {
+            neo4j.stop();
+        }
+    }
+
+    @Test
+    void tenantACannotReadTenantBNodes() {
+        List<Record> a = graph.read(TenantCypher.forTenant(A, VOCAB).matchNodes("Ecu", Map.of("canonicalId", "ecu-1"), 10));
+        assertThat(a).singleElement().satisfies(r -> {
+            Node n = r.get("n").asNode();
+            assertThat(n.get("tenantId").asString()).isEqualTo(A.toString());
+            assertThat(n.get("firmware").asString()).isEqualTo("fw-" + A);
+            assertThat(n.labels()).contains(TenantCypher.tenantLabel(A)).doesNotContain(TenantCypher.tenantLabel(B));
+        });
+        assertThat(graph.read(TenantCypher.forTenant(A, VOCAB).matchNodes("Ecu", Map.of("firmware", "fw-" + B), 10))).isEmpty();
+    }
+
+    @Test
+    void aNeighbourhoodNeverCrossesIntoAnotherTenant() {
+        List<Record> paths = graph.read(TenantCypher.forTenant(A, VOCAB)
+                .neighborhood("Vehicle", Map.of("canonicalId", "veh-1"), Set.of("HAS_ECU"), 3, 100));
+        assertThat(paths).isNotEmpty();
+        for (Record r : paths) {
+            for (Segment seg : r.get("p").asPath()) {
+                assertThat(seg.start().get("tenantId").asString()).isEqualTo(A.toString());
+                assertThat(seg.end().get("tenantId").asString()).isEqualTo(A.toString());
+            }
+        }
+        try (Session s = driver.session()) {
+            long raw = s.run("MATCH (:Vehicle {tenantId: $a})-[:HAS_ECU]->(e) RETURN count(e) AS n", Map.of("a", A.toString())).single().get("n").asLong();
+            assertThat(raw).as("the stray cross-tenant edge exists in the graph").isEqualTo(2);
+        }
+    }
+
+    @Test
+    void everyStatementCarriesTheTenantLabelAndParameter() {
+        TenantCypher q = TenantCypher.forTenant(A, VOCAB);
+        for (CypherStatement s : List.of(q.matchNodes("Vehicle", Map.of(), 5), q.mergeNode("Ecu", Map.of("canonicalId", "x"), Map.of()),
+                q.mergeRelationship("Vehicle", Map.of("canonicalId", "v"), "HAS_ECU", "Ecu", Map.of("canonicalId", "e"), Map.of()),
+                q.neighborhood("Vehicle", Map.of("canonicalId", "v"), Set.of("HAS_ECU"), 2, 5))) {
+            assertThat(s.text()).contains("`" + TenantCypher.tenantLabel(A) + "`").contains("$tenantId");
+            assertThat(s.parameters()).containsEntry("tenantId", A.toString());
+            assertThat(s.text()).doesNotContain(A.toString());
+        }
+        assertThat(TenantCypher.tenantLabel(A)).isEqualTo("Tenant_0a1b2c3d_4e5f_4a6b_8c7d_9e0f1a2b3c4d");
+    }
+
+    @Test
+    void theBuilderRejectsIdentifiersOutsideTheVocabularyAndTenantOverrides() {
+        TenantCypher q = TenantCypher.forTenant(A, VOCAB);
+        assertThatThrownBy(() -> q.matchNodes("Supplier", Map.of(), 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.matchNodes("Vehicle) DETACH DELETE n //", Map.of(), 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.matchNodes("Vehicle", Map.of("x` = 1 OR true //", "v"), 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.matchNodes("Vehicle", Map.of("tenantId", B.toString()), 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.mergeNode("Vehicle", Map.of("canonicalId", "v"), Map.of("tenantId", B.toString())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.neighborhood("Vehicle", Map.of("canonicalId", "v"), Set.of("OWNS"), 2, 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.neighborhood("Vehicle", Map.of("canonicalId", "v"), Set.of("HAS_ECU"), 99, 5))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.mergeNode("Vehicle", Map.of(), Map.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> q.mergeNode("Vehicle", Map.of("canonicalId", "v"), Map.of("blob", new Object())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> GraphVocabulary.of(Set.of("Tenant_x"), Set.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> TenantCypher.forTenant(null, VOCAB)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void anInjectedPropertyValueIsDataNotCypher() {
+        TenantCypher q = TenantCypher.forTenant(A, VOCAB);
+        String hostile = "x'}) MATCH (m) DETACH DELETE m //";
+        graph.write(q.mergeNode("Vehicle", Map.of("canonicalId", hostile), Map.of()));
+        assertThat(graph.read(q.matchNodes("Vehicle", Map.of("canonicalId", hostile), 5))).hasSize(1);
+        assertThat(graph.read(TenantCypher.forTenant(B, VOCAB).matchNodes("Vehicle", Map.of("canonicalId", "veh-1"), 5))).hasSize(1);
+    }
+}
