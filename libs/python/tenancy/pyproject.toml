@@ -1,0 +1,40 @@
+# Shared tenancy library, Python (task 4.4b). Exact pins with rows in DEPENDENCIES.lock.md.
+# cryptography (Ed25519 verification) and hvac's dependency chain: approved by the user on 2026-12-02.
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "autoreliance-tenancy"
+version = "0.1.0"
+description = "AutoReliance AI Internal_Principal verification, tenant context, ASGI middleware, and tenant-scoped PostgreSQL access"
+requires-python = "==3.12.*"
+dependencies = [
+    "certifi==2026.11.20",
+    "cffi==2.1.1",
+    "charset-normalizer==3.5.3",
+    "cryptography==51.0.0",
+    "hvac==2.4.0",
+    "idna==3.20",
+    "pycparser==3.12",
+    "requests==2.34.2",
+    "urllib3==2.8.0",
+]
+[project.optional-dependencies]
+# The PostgreSQL helper (autoreliance_tenancy.db) takes psycopg connections.
+db = [
+    "psycopg==3.3.9",
+    "psycopg-binary==3.3.9",
+]
+test = [
+    "fastapi==0.165.0",
+    "httpx==0.29.0",
+    "psycopg==3.3.9",
+    "psycopg-binary==3.3.9",
+    "pytest==9.2.0",
+    "testcontainers==4.15.0",
+]
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
