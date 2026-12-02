@@ -75,6 +75,9 @@ public final class EventCatalog {
                     List.of("canonicalId"), KeyLocation.PAYLOAD, null,
                     "vehicle.identity.resolved.v1.json", "contracts/asyncapi/data-readiness.yaml"));
 
+    /** Phase 2 to 4 event names reserved in the catalog; a Phase 1 consumer tolerates them (no consumer exists). */
+    public static final java.util.Set<String> RESERVED = java.util.Set.of("bench.status.changed", "compliance.evidence.recorded", "dealer.service.event.recorded", "diagnostic.hypothesis.ranked", "manufacturing.defect.detected", "ota.release.risk.scored", "quality.failure.cluster.detected", "sbom.component.updated", "supplier.risk.scored", "vulnerability.detected", "warranty.claim.ingested");
+
     private static final Map<String, EventDefinition> BY_KEY = ALL.stream()
             .collect(Collectors.toUnmodifiableMap(d -> d.eventType() + "@" + d.version(), Function.identity()));
 

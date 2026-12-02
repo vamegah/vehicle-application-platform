@@ -95,7 +95,7 @@ def test_alembic_applies_the_baseline_to_an_empty_database(migrated):
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = %s AND c.relkind = 'r'", (SCHEMA,))}
         assert tables == BASELINE_TABLES | {"alembic_version"}
-        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0002_outbox_relay"
+        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0003_inbox_key"
 
 
 def test_version_table_is_only_in_the_context_schema(migrated):
@@ -136,6 +136,27 @@ def test_outbox_relay_columns_and_relay_role_access(migrated):
                     "DELETE FROM data_readiness.outbox"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 relay.execute(sql)
+
+
+def test_inbox_key_is_consumer_group_tenant_and_event(migrated):
+    # Task 4.3: dedupe on (eventId, tenantId) per consumer group.
+    tenant_a, tenant_b = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
+    with connect(migrated, SCHEMA) as conn:
+        key = [r[0] for r in conn.execute(
+            "SELECT a.attname FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord) "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum "
+            "WHERE n.nspname = %s AND c.relname = 'inbox_event' AND i.indisprimary ORDER BY k.ord", (SCHEMA,))]
+        assert key == ["consumer_group", "tenant_id", "event_id"]
+        event_id = "11111111-2222-4333-8444-555555555555"
+        for tenant, group in ((tenant_a, "data-readiness.a"), (tenant_a, "data-readiness.b"), (tenant_b, "data-readiness.a")):
+            conn.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant,))
+            conn.execute("INSERT INTO data_readiness.inbox_event (event_id, tenant_id, consumer_group) VALUES (%s, %s, %s)",
+                         (event_id, tenant, group))
+        conn.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant_a,))
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute("INSERT INTO data_readiness.inbox_event (event_id, tenant_id, consumer_group) VALUES (%s, %s, %s)",
+                         (event_id, tenant_a, "data-readiness.a"))
 
 
 def test_upgrade_again_is_a_no_op(migrated):

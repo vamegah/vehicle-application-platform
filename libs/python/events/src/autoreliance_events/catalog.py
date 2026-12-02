@@ -60,6 +60,9 @@ ALL: tuple[EventDefinition, ...] = (
                     None, 'vehicle.identity.resolved.v1.json', 'contracts/asyncapi/data-readiness.yaml'),
 )
 
+# Phase 2 to 4 event names reserved in the catalog; a Phase 1 consumer tolerates them (no consumer exists).
+RESERVED: frozenset[str] = frozenset(('bench.status.changed', 'compliance.evidence.recorded', 'dealer.service.event.recorded', 'diagnostic.hypothesis.ranked', 'manufacturing.defect.detected', 'ota.release.risk.scored', 'quality.failure.cluster.detected', 'sbom.component.updated', 'supplier.risk.scored', 'vulnerability.detected', 'warranty.claim.ingested'))
+
 _BY_KEY = {(d.event_type, d.version): d for d in ALL}
 
 

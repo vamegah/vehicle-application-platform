@@ -1,0 +1,118 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempts": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "consumerGroup": {
+      "description": "The consumer group that failed. The topic name is dlt.<consumerGroup>.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "deadLetterId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "failureKind": {
+      "enum": [
+        "schema-invalid",
+        "unsupported-version",
+        "tenant-mismatch",
+        "unknown-reference",
+        "processing-failed"
+      ],
+      "type": "string"
+    },
+    "failureReason": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "firstFailedAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "lastFailedAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "originalEventId": {
+      "description": "eventId of the original record, or null when its envelope cannot be parsed.",
+      "format": "uuid",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "originalHeaders": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Kafka headers of the original record, including traceparent when present.",
+      "type": "object"
+    },
+    "originalKey": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "originalOffset": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "originalPartition": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "originalTopic": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "originalValue": {
+      "description": "The original record value, unchanged.",
+      "type": "string"
+    },
+    "originalValueEncoding": {
+      "enum": [
+        "utf-8",
+        "base64"
+      ],
+      "type": "string"
+    },
+    "originalVersion": {
+      "description": "Envelope version of the original record, or null when it cannot be parsed.",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tenantId": {
+      "description": "Tenant of the original record, taken from its envelope or, when the envelope cannot be parsed, from the \"{tenantId}:\" prefix of its Kafka key. A record whose tenant cannot be determined is not written to a dead-letter topic; the consumer logs it and counts it in a metric.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "validationErrors": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "deadLetterId",
+    "tenantId",
+    "consumerGroup",
+    "originalTopic",
+    "originalPartition",
+    "originalOffset",
+    "failureKind",
+    "failureReason",
+    "attempts",
+    "firstFailedAt",
+    "lastFailedAt",
+    "originalValue",
+    "originalValueEncoding"
+  ],
+  "type": "object"
+}
