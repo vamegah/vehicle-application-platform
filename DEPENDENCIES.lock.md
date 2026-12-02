@@ -73,7 +73,15 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | pgvector | 0.5.1 | PyPI, 2026-11-26. The Python client for pgvector inside PostgreSQL (no separate vector database). Planned (task 12.1). Needed only if a Python component reads vectors; otherwise task 12.1 moves this row to the not-used section (the release schema itself is migrated by Flyway). |
 | celery | 5.7.0 | PyPI, 2026-11-26 (requires Python 3.10 or later). `data-readiness` only. Runs worker replicas and exactly one beat process (ADR-009). No `celery-redbeat` (not approved). Planned (task 6.1). |
 | redis | 8.2.0 | PyPI, 2026-11-26. Python Redis client. Planned (task 6.1). |
-| hvac | 2.4.0 | APPROVED beyond the brief (ADR-003). Vault client for Python services. Verified on PyPI (released 2025-10-30), still the latest on 2026-11-26. Planned (task 4.4). |
+| hvac | 2.4.0 | APPROVED beyond the brief (ADR-003). Vault client for Python services. Verified on PyPI (released 2025-10-30), still the latest on 2026-11-26 and on 2026-12-02. Used by `libs/python/tenancy` (task 4.4b: reads the public keys of the `transit/keys/internal-principal` ed25519 key). Requires `requests` (rows below). |
+| requests | 2.34.2 | PyPI, latest resolved on 2026-12-02. Dependency of `hvac`; approved by the user on 2026-12-02 (task 4.4b). |
+| urllib3 | 2.8.0 | PyPI, latest resolved on 2026-12-02. Dependency of `requests`; approved by the user on 2026-12-02 (task 4.4b). |
+| certifi | 2026.11.20 | PyPI, latest resolved on 2026-12-02. Dependency of `requests`; approved by the user on 2026-12-02 (task 4.4b). |
+| idna | 3.20 | PyPI, latest resolved on 2026-12-02. Dependency of `requests`; approved by the user on 2026-12-02 (task 4.4b). |
+| charset-normalizer | 3.5.3 | PyPI, latest resolved on 2026-12-02. Dependency of `requests`; approved by the user on 2026-12-02 (task 4.4b). |
+| cryptography | 51.0.0 | PyPI, latest resolved on 2026-12-02. Approved by the user on 2026-12-02 (task 4.4b): Ed25519 verification of the Internal_Principal in `libs/python/tenancy` (the Python standard library has no Ed25519). No JWT library: the verifier is a narrow in-house check (EdDSA only, fixed header and claims). |
+| cffi | 2.1.1 | PyPI, latest resolved on 2026-12-02. Dependency of `cryptography` on CPython; approved by the user on 2026-12-02 (task 4.4b). |
+| pycparser | 3.12 | PyPI, latest resolved on 2026-12-02. Dependency of `cffi`; approved by the user on 2026-12-02 (task 4.4b). |
 | boto3 | 1.44.12 | ADR-012, ADR-013. Approved by user, Decision 3. `data-readiness` only, for the read-only `StorageProvider` adapter. The client MUST be built with `botocore.config.Config(request_checksum_calculation='when_required', response_checksum_validation='when_required', s3={'addressing_style': 'path'})`. Task 1.4 result (2026-11-26): put, get, head, delete pass against the pinned Garage image with the when-required settings; Garage also accepted the boto3 default checksums on a put. Planned (task 6.12). |
 | botocore | 1.44.12 | Pinned exactly with boto3 (ADR-013). Approved by user, Decision 3 (as part of boto3). Planned (task 6.12). |
 | s3transfer | 0.19.3 | Pinned exactly with boto3 (ADR-013). Approved by user, Decision 3 (as part of boto3). Planned (task 6.12). |

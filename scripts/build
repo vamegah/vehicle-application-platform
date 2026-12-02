@@ -44,6 +44,7 @@ JAVA_MODULES = (
 )
 PYTHON_MODULES = (
     "libs/python/events",
+    "libs/python/tenancy",
     "services/data-readiness",
     "services/release-assurance/inference-sidecar",
 )
