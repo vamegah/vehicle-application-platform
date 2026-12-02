@@ -210,6 +210,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - Wire OpenTelemetry trace propagation over HTTP, gRPC, and Kafka headers; add a log formatter that includes the trace ID in every line; add Prometheus metrics for request rate, error rate, latency, consumer lag, DLT counts, and cache error counts.
     - Acceptance: one trace spans an HTTP call, a Kafka hop, and a gRPC call; every log line carries a trace ID; the metrics endpoint exposes the required series.
     - Tests: an in-memory exporter test confirming one trace ID across the three transports; a log-format test; a metrics endpoint test for each required metric name. Dependency gate: exact pins and ledger rows.
+    - Delivered 4.5a (Java; decided by the user on 2026-12-02, design "Observability"): `libs/java/observability`: `Telemetry` (OTLP gRPC, W3C), `HttpServerTracingFilter` and `HttpClientTracing`, `GrpcTracing` (server and client interceptors), `KafkaTracing` (record headers and the inbox observer), `PlatformMetrics` (Micrometer, the fixed series), `ConsumerLagMonitor`, `MetricsEndpoint` (`GET /metrics` on port 9464), and `JsonLogEncoder` (Logback). `libs/java/inbox` gained the optional `InboxObserver`. 4.5b (Python) follows.
     - _Requirements: 19.1, 19.4, 19.5_
 
   - [ ] 4.6 Write property test for idempotent consumption

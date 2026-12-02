@@ -135,6 +135,7 @@ public final class InboxConsumer {
     private final Producer<String, byte[]> deadLetterProducer;
     private final EventHandler handler;
     private final OutboxWriter outbox;
+    private final InboxObserver observer;
     private final AtomicLong undeliverable = new AtomicLong();
 
     /**
@@ -145,6 +146,14 @@ public final class InboxConsumer {
      */
     public InboxConsumer(DataSource dataSource, Settings settings, Supplier<Set<UUID>> authorizedTenants,
             Consumer<String, byte[]> consumer, Producer<String, byte[]> deadLetterProducer, EventHandler handler) {
+        this(dataSource, settings, authorizedTenants, consumer, deadLetterProducer, handler, InboxObserver.NONE);
+    }
+
+    /** As above, with an {@link InboxObserver} for tracing and metrics (task 4.5). */
+    public InboxConsumer(DataSource dataSource, Settings settings, Supplier<Set<UUID>> authorizedTenants,
+            Consumer<String, byte[]> consumer, Producer<String, byte[]> deadLetterProducer, EventHandler handler,
+            InboxObserver observer) {
+        this.observer = observer == null ? InboxObserver.NONE : observer;
         this.dataSource = dataSource;
         this.settings = settings;
         this.authorizedTenants = authorizedTenants;
@@ -232,11 +241,15 @@ public final class InboxConsumer {
         Map.Entry<TraceContext, Map<String, String>> trace = resolveTrace(r.headers(), eventId);
         InboundEvent inbound = new InboundEvent(event, eventId, tenant, event.get("eventType").asString(), event.get("version").asInt(),
                 r.topic(), r.partition(), r.offset(), r.key(), trace.getKey(), trace.getValue());
-        Optional<String> mismatch = tenantMismatch(tenant, r.key());
-        if (mismatch.isPresent()) {
-            return rejectTenant(r, inbound, mismatch.get());
+        try (InboxObserver.Processing processing = observer.start(inbound, settings.consumerGroup())) {
+            InboundEvent traced = processing.trace() == null || processing.trace().equals(inbound.trace()) ? inbound
+                    : new InboundEvent(event, eventId, tenant, inbound.eventType(), inbound.version(), r.topic(), r.partition(), r.offset(),
+                            r.key(), processing.trace(), inbound.traceAttributes());
+            Optional<String> mismatch = tenantMismatch(tenant, r.key());
+            Outcome outcome = mismatch.isPresent() ? rejectTenant(r, traced, mismatch.get()) : processWithRetries(r, traced);
+            processing.outcome(outcome);
+            return outcome;
         }
-        return processWithRetries(r, inbound);
     }
 
     // ------------------------------------------------------------------ processing
@@ -398,6 +411,7 @@ public final class InboxConsumer {
             Thread.currentThread().interrupt();
             throw new DeliveryException("interrupted while dead-lettering " + position(r), ex);
         }
+        observer.deadLettered(settings.consumerGroup(), r.topic(), kind);
         LOG.log(System.Logger.Level.WARNING, "record {0} dead-lettered to {1} ({2}): {3}", position(r),
                 DeadLetterRecords.topicFor(settings.consumerGroup()), kind.wire(), reason);
         return new Outcome(Kind.DEAD_LETTERED, eventId, kind, attempts);
