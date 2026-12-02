@@ -26,6 +26,12 @@ outbox = [
     "psycopg==3.3.9",
     "psycopg-binary==3.3.9",
 ]
+# Task 4.3: the idempotent inbox consumer (autoreliance_events.inbox); the same pins as the outbox.
+inbox = [
+    "confluent-kafka==2.16.2",
+    "psycopg==3.3.9",
+    "psycopg-binary==3.3.9",
+]
 test = [
     "confluent-kafka==2.16.2",
     "psycopg==3.3.9",

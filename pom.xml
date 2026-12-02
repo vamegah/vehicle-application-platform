@@ -20,6 +20,7 @@
     <module>libs/java/postgres-test-support</module>
     <module>libs/java/events</module>
     <module>libs/java/outbox</module>
+    <module>libs/java/inbox</module>
     <module>services/legacy-integration</module>
     <module>services/integration-intelligence</module>
     <module>services/configuration-assurance</module>
