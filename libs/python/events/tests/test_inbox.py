@@ -463,6 +463,53 @@ def test_an_offset_is_not_committed_when_the_dead_letter_send_fails_and_the_reco
     assert only_dead_letter(kafka, topic, group)["originalOffset"] == 0
 
 
+# ---------------------------------------------------------------------- observer (task 4.5)
+
+def test_the_observer_sees_every_record_and_its_trace_reaches_the_handler(db, kafka, admin, producer):
+    from contextlib import contextmanager
+
+    from autoreliance_events.inbox import InboxObserver
+
+    topic, group = lane(admin)
+    ok, bad = event(), event()
+    bad["version"] = 2
+    send_event(producer, topic, ok, TraceContext(TRACEPARENT))
+    send_event(producer, topic, bad)
+    consumer_span = TraceContext("00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01")
+    calls = []
+
+    class Recording(InboxObserver):
+        @contextmanager
+        def start(self, event, consumer_group):
+            calls.append(("start", event.event_id, consumer_group, event.trace.traceparent))
+
+            class P:
+                trace = consumer_span
+
+                def outcome(self, o):
+                    calls.append(("outcome", o.kind))
+
+            yield P()
+            calls.append(("close",))
+
+        def dead_lettered(self, consumer_group, topic_name, kind):
+            calls.append(("dlt", consumer_group, topic_name, kind))
+
+    handler = ProbeHandler()
+    consumer = make_consumer(kafka, group)
+    ic = InboxConsumer(lambda: connect(db, SCHEMA, autocommit=False),
+                       Settings(SCHEMA, group, "data-readiness", frozenset({topic}), 3, 0.01, 10.0),
+                       lambda: {TENANT}, consumer, producer, handler, Recording())
+    ic.subscribe()
+    try:
+        assert [o.kind for o in drain(ic, 2)] == [Kind.PROCESSED, Kind.DEAD_LETTERED]
+    finally:
+        consumer.close()
+    assert [e.trace for e in handler.seen] == [consumer_span]
+    assert calls == [("start", ok["eventId"], group, TRACEPARENT), ("outcome", Kind.PROCESSED), ("close",),
+                     ("dlt", group, topic, FailureKind.UNSUPPORTED_VERSION)]
+
+
 # ---------------------------------------------------------------------- subscription helper
 
 def test_the_subscription_helper_returns_the_topics_the_group_actually_consumes(db, kafka, admin, producer):
@@ -477,7 +524,7 @@ def test_the_subscription_helper_returns_the_topics_the_group_actually_consumes(
     ic.subscribe()
     try:
         deadline = time.monotonic() + 30
-        while not consumer.assignment() and time.monotonic() < deadline:
+        while {tp.topic for tp in consumer.assignment()} != {topic, second} and time.monotonic() < deadline:
             ic.poll_once(0.2)
         topics = subscribed_topics(admin, group, 30)
         assert topics == {topic, second}

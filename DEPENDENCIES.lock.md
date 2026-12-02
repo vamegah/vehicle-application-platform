@@ -85,14 +85,17 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | boto3 | 1.44.12 | ADR-012, ADR-013. Approved by user, Decision 3. `data-readiness` only, for the read-only `StorageProvider` adapter. The client MUST be built with `botocore.config.Config(request_checksum_calculation='when_required', response_checksum_validation='when_required', s3={'addressing_style': 'path'})`. Task 1.4 result (2026-11-26): put, get, head, delete pass against the pinned Garage image with the when-required settings; Garage also accepted the boto3 default checksums on a put. Planned (task 6.12). |
 | botocore | 1.44.12 | Pinned exactly with boto3 (ADR-013). Approved by user, Decision 3 (as part of boto3). Planned (task 6.12). |
 | s3transfer | 0.19.3 | Pinned exactly with boto3 (ADR-013). Approved by user, Decision 3 (as part of boto3). Planned (task 6.12). |
-| grpcio | 1.85.4 | PyPI, 2026-11-26. Planned (task 4.5). |
-| grpcio-tools | 1.85.4 | PyPI, 2026-11-26. Same version as `grpcio`. Planned (task 4.5) with `grpcio`; if no Python module generates gRPC stubs by then, that task moves this row to the not-used section. |
-| protobuf | 7.36.2 | PyPI, 2026-11-26. Python protobuf runtime (the 7.x series matches the 4.36 Java line). Planned (task 4.5). |
-| opentelemetry-api | 1.45.2 | PyPI, 2026-11-26. Planned (task 4.5). |
-| opentelemetry-sdk | 1.45.2 | PyPI, 2026-11-26. Planned (task 4.5). |
-| opentelemetry-exporter-otlp-proto-grpc | 1.45.2 | PyPI, 2026-11-26. Planned (task 4.5). |
-| opentelemetry-instrumentation-fastapi | 0.66b2 | PyPI, 2026-11-26. A beta-numbered release: the Python OpenTelemetry instrumentation packages are published as 0.NNbN alongside the stable 1.45.x API. This is the current release, not a pre-release choice. Planned (task 4.5). |
-| prometheus-client | 0.26.0 | PyPI, 2026-11-26. Planned (task 4.5). |
+| grpcio | 1.85.4 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b): transport of the OTLP gRPC span exporter. No Python gRPC service exists in Phase 1. |
+| protobuf | 7.36.2 | PyPI, 2026-11-26. Python protobuf runtime (the 7.x series matches the 4.36 Java line). Used by `libs/python/observability` (task 4.5b) (OTLP). |
+| opentelemetry-api | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b). |
+| opentelemetry-sdk | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b). |
+| opentelemetry-exporter-otlp-proto-grpc | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b): spans to the collector over OTLP gRPC (decided by the user on 2026-12-02). |
+| opentelemetry-proto | 1.45.2 | PyPI, latest resolved on 2026-12-02. Dependency of the OTLP exporter; approved by the user on 2026-12-02 (task 4.5b). |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | PyPI, latest resolved on 2026-12-02. Dependency of the OTLP gRPC exporter; approved by the user on 2026-12-02 (task 4.5b). |
+| opentelemetry-exporter-otlp-common | 0.66b2 | PyPI, latest resolved on 2026-12-02. Dependency of the OTLP exporter 1.45.2 (beta-numbered like the other 0.NNbN OpenTelemetry packages); approved by the user on 2026-12-02 (task 4.5b). |
+| opentelemetry-semantic-conventions | 0.66b2 | PyPI, latest resolved on 2026-12-02. Dependency of `opentelemetry-sdk` (beta-numbered); approved by the user on 2026-12-02 (task 4.5b). |
+| googleapis-common-protos | 1.76.0 | PyPI, latest resolved on 2026-12-02. Dependency of the OTLP gRPC exporter; approved by the user on 2026-12-02 (task 4.5b). |
+| prometheus-client | 0.26.0 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b): the fixed metric set and `GET /metrics` on port 9464. |
 | asammdf | 8.8.34 | PyPI, 2026-11-26. ASAM MDF reader. Planned (task 6.10). |
 | cantools | 45.2.0 | PyPI, 2026-11-26. Planned (task 6.10). |
 | python-can | 4.6.1 | PyPI, 2026-11-26. Planned (task 6.10). |
@@ -200,3 +203,5 @@ Every image in `platform/docker-compose.yml` equals its row above, tag and diges
 | Spring Boot 4.2.x, Spring Cloud 2026.0.x, Spring Cloud Gateway 5.1.x | Newer lines that exist on Maven Central. The user fixed Boot 4.1 with Cloud 2025.1 (ADR-006). |
 | org.springframework.grpc:spring-grpc-server-spring-boot-starter, org.springframework.grpc:spring-grpc-client-spring-boot-starter | Old artifact names that stop at 1.0.3. Boot 4.1 provides `spring-boot-starter-grpc-server` and `-client`. |
 | openapi-generator-cli 2.43.0 | Superseded by 2.44.0 above. |
+| grpcio-tools 1.85.4 (PyPI) | Not used: no Python module generates gRPC code in Phase 1 (task 4.5b, decided by the user on 2026-12-02). |
+| opentelemetry-instrumentation-fastapi 0.66b2 (PyPI) | Not used: `libs/python/observability` has its own ASGI tracing middleware, which avoids about five more packages (task 4.5b, decided by the user on 2026-12-02). |

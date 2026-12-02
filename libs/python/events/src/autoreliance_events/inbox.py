@@ -30,7 +30,8 @@ import re
 import secrets
 import time
 import uuid
-from dataclasses import dataclass, field
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from importlib import resources
@@ -127,6 +128,28 @@ class DeliveryError(RuntimeError):
 Handler = Callable[[psycopg.Connection, InboundEvent], None]
 
 
+class InboxObserver:
+    """Optional hook for tracing and metrics (task 4.5; the Java InboxObserver). start() is a context manager around
+    the processing of every valid record; the object it yields has `trace` (the trace context the handler and its
+    outbox writes use) and `outcome(outcome)`. dead_lettered() is called for every dead-lettered record. This base
+    class does nothing."""
+
+    @contextmanager
+    def start(self, event: InboundEvent, consumer_group: str):
+        yield _NullProcessing(event.trace)
+
+    def dead_lettered(self, consumer_group: str, topic: str, kind: FailureKind) -> None:
+        pass
+
+
+class _NullProcessing:
+    def __init__(self, trace):
+        self.trace = trace
+
+    def outcome(self, outcome) -> None:
+        pass
+
+
 def dead_letter_topic(consumer_group: str) -> str:
     return f"dlt.{consumer_group}"
 
@@ -180,13 +203,15 @@ def _key_tenant(key: str | None) -> str | None:
 
 class InboxConsumer:
     def __init__(self, connect: Callable[[], psycopg.Connection], settings: Settings,
-                 authorized_tenants: Callable[[], set], consumer, dead_letter_producer, handler: Handler):
+                 authorized_tenants: Callable[[], set], consumer, dead_letter_producer, handler: Handler,
+                 observer: InboxObserver | None = None):
         """connect opens a connection as the context role; authorized_tenants is read on every record (from
         configuration); consumer is built from consumer_config(); dead_letter_producer from outbox.producer_config().
         Neither client is closed here."""
         self._connect, self.settings, self._authorized = connect, settings, authorized_tenants
         self._consumer, self._producer, self._handler = consumer, dead_letter_producer, handler
         self.undeliverable_count = 0
+        self._observer: InboxObserver = observer or InboxObserver()
 
     def subscribe(self) -> None:
         self._consumer.subscribe(sorted(self.settings.topics))
@@ -246,10 +271,14 @@ class InboxConsumer:
         trace, attributes = resolve_trace(m.headers(), e["eventId"])
         inbound = InboundEvent(e, e["eventId"], e["tenantId"], e["eventType"], e["version"], m.topic(), m.partition(),
                                m.offset(), key, trace, attributes)
-        mismatch = self._tenant_mismatch(inbound.tenant_id, key)
-        if mismatch is not None:
-            return self._reject_tenant(m, key, inbound, mismatch)
-        return self._process_with_retries(m, key, inbound)
+        with self._observer.start(inbound, self.settings.consumer_group) as processing:
+            if processing.trace is not None and processing.trace != inbound.trace:
+                inbound = replace(inbound, trace=processing.trace)
+            mismatch = self._tenant_mismatch(inbound.tenant_id, key)
+            outcome = (self._reject_tenant(m, key, inbound, mismatch) if mismatch is not None
+                       else self._process_with_retries(m, key, inbound))
+            processing.outcome(outcome)
+            return outcome
 
     # ------------------------------------------------------------------ processing
 
@@ -359,6 +388,7 @@ class InboxConsumer:
             raise DeliveryError(f"dead-letter send for {self._position(m)} failed: {ex}") from ex
         if "error" not in delivered or delivered["error"] is not None:
             raise DeliveryError(f"dead-letter send for {self._position(m)} failed: {delivered.get('error', 'no acknowledgement')}")
+        self._observer.dead_lettered(self.settings.consumer_group, m.topic(), kind)
         LOG.warning("record %s dead-lettered to %s (%s): %s", self._position(m), topic, kind.value, reason)
         return Outcome(Kind.DEAD_LETTERED, event_id, kind, attempts)
 
