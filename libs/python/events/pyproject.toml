@@ -1,0 +1,35 @@
+# Shared event envelope and schema-validation library, Python (task 4.1). Exact pins with rows in DEPENDENCIES.lock.md.
+# jsonschema and its dependencies: approved for runtime use by the user on 2026-12-01.
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autoreliance-events"
+version = "0.1.0"
+description = "AutoReliance AI event envelope, schema validation, keys, and trace headers"
+requires-python = "==3.12.*"
+dependencies = [
+    "attrs==26.1.0",
+    "jsonschema==4.26.0",
+    "jsonschema-specifications==2025.9.1",
+    "referencing==0.37.0",
+    "rpds-py==2026.9.1",
+    "typing-extensions==4.16.0",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest==9.2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+autoreliance_events = ["schemas/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

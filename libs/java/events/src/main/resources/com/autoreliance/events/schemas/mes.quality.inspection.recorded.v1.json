@@ -1,0 +1,138 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "contentHash": {
+      "description": "SHA-256 (lowercase hex) of the RFC 8785 canonical JSON form of the ACL-mapped payload object, computed by the connector. A value equal to the stored one means no-op.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "eventId": {
+      "description": "Deterministic UUIDv5 derived from tenantId, eventType, naturalKey, contentHash, and extractedAt. The consumer idempotency key.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "mes.quality.inspection.recorded",
+      "type": "string"
+    },
+    "extractedAt": {
+      "description": "Set by the connector when it extracted the record.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "naturalKey": {
+      "description": "Built by the connector from named source columns, never supplied by the source. Composition: <sourceSystem>|<PLANT_CD>|<INSPECTION_ID> (fictional MES columns mapped by the Anti_Corruption_Layer). Segments are trimmed, case-preserved, and percent-encoded for the characters | and %. An empty segment makes the ACL reject the record. The third segment equals payload.inspectionId, percent-encoded.",
+      "maxLength": 512,
+      "minLength": 3,
+      "pattern": "^[^|]+\\|[^|]+\\|[^|]+$",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "defects": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "defectCode": {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "minor",
+                  "major",
+                  "critical"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "defectCode",
+              "severity"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "inspectedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "inspectionId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "fail",
+            "rework"
+          ],
+          "type": "string"
+        },
+        "station": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "vin": {
+          "description": "Source vehicle identifier (fictional), when the inspection is tied to one vehicle. data-readiness resolves it to a Canonical_Vehicle.",
+          "pattern": "^[A-HJ-NPR-Z0-9]{17}$",
+          "type": "string"
+        },
+        "workOrderNumber": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "inspectionId",
+        "workOrderNumber",
+        "station",
+        "result",
+        "inspectedAt"
+      ],
+      "type": "object"
+    },
+    "sourceRecordVersion": {
+      "description": "Optional. Monotonic per source record when the source provides a version. When present on the event and on the stored record it decides ordering; otherwise (extractedAt, contentHash) decides.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "sourceSystem": {
+      "description": "Source-ingestion envelope field. The source system the record was extracted from (fictional in Phase 1).",
+      "minLength": 1,
+      "type": "string"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "sourceSystem",
+    "naturalKey",
+    "contentHash",
+    "extractedAt",
+    "payload"
+  ],
+  "type": "object"
+}

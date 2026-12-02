@@ -1,0 +1,162 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "contentHash": {
+      "description": "SHA-256 (lowercase hex) of the PDF bytes. Equal to payload.contentSha256.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "eventId": {
+      "description": "Deterministic UUIDv5 derived from tenantId, canonicalDocumentId, and contentSha256 (the idempotency key).",
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "document.text.extracted",
+      "type": "string"
+    },
+    "extractedAt": {
+      "description": "Set by the extraction worker when extraction finished.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "naturalKey": {
+      "description": "Built by the connector, never supplied by the source: \"<sourceSystem>|<SOURCE_DOC_KEY>\". Segments are trimmed, case-preserved, and percent-encoded for the characters | and %.",
+      "maxLength": 512,
+      "minLength": 3,
+      "pattern": "^[^|]+\\|[^|]+$",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "description": "Inline text, without textUri. The UTF-8 size is at most 65536 bytes.",
+          "not": {
+            "required": [
+              "textUri"
+            ]
+          },
+          "properties": {
+            "textSizeBytes": {
+              "maximum": 65536
+            }
+          },
+          "required": [
+            "extractedText"
+          ]
+        },
+        {
+          "description": "Text stored in the text bucket, without extractedText.",
+          "not": {
+            "required": [
+              "extractedText"
+            ]
+          },
+          "required": [
+            "textUri"
+          ]
+        }
+      ],
+      "properties": {
+        "canonicalDocumentId": {
+          "description": "Canonical_ID of the source document (the documentId), assigned by legacy-integration at discovery.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "contentSha256": {
+          "description": "SHA-256 of the raw PDF bytes, part of the idempotency key.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "extractedText": {
+          "description": "Inline extracted text. Present only when textSizeBytes is at most 65536 (and at most the configured inline threshold). maxLength bounds characters; the byte bound is enforced through textSizeBytes by the producer and checked by the consumer.",
+          "maxLength": 65536,
+          "type": "string"
+        },
+        "extractorVersion": {
+          "description": "Extraction component and library version, for example pdfbox-3.x.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "mediaType": {
+          "const": "application/pdf",
+          "type": "string"
+        },
+        "objectStoreUri": {
+          "description": "Location of the raw PDF. Shared layout (default): s3://autoreliance-raw-{env}/{tenantId}/raw/documents/{canonicalDocumentId}/{contentSha256}.pdf. Dedicated exception layout: the bucket is autoreliance-raw-{env}-{tenantId} and the key is unchanged. The bucket must be a raw bucket and the key must have the {tenantId}/raw/ form. The tenantId in the key (and in the bucket name under the dedicated layout) must equal the envelope tenantId, which is checked by the producer and the consumer, not by this pattern. data-readiness treats the value as an identifier and does not read the PDF.",
+          "minLength": 1,
+          "pattern": "^s3://autoreliance-raw-[a-z0-9]{2,8}(-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/raw/documents/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{64}\\.pdf$",
+          "type": "string"
+        },
+        "pageCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "description": "Size of the PDF in bytes.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "textSha256": {
+          "description": "SHA-256 of the UTF-8 text bytes, present in both modes.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "textSizeBytes": {
+          "description": "UTF-8 byte size of the text. At most 65536 when extractedText is present.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "textUri": {
+          "description": "Location of the extracted text. Shared layout (default): s3://autoreliance-text-{env}/{tenantId}/text/documents/{canonicalDocumentId}/{textSha256}.txt. Dedicated exception layout: the bucket is autoreliance-text-{env}-{tenantId} and the key is unchanged. The bucket must be a text bucket and the key must have the {tenantId}/text/ form. The tenant equality with the envelope tenantId is checked by the producer and the consumer. Present when the text exceeds the inline threshold.",
+          "minLength": 1,
+          "pattern": "^s3://autoreliance-text-[a-z0-9]{2,8}(-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/text/documents/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{64}\\.txt$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canonicalDocumentId",
+        "objectStoreUri",
+        "contentSha256",
+        "mediaType",
+        "sizeBytes",
+        "pageCount",
+        "textSha256",
+        "textSizeBytes",
+        "extractorVersion"
+      ],
+      "type": "object"
+    },
+    "sourceSystem": {
+      "description": "Source-ingestion envelope field. The source system the document was discovered in.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "sourceSystem",
+    "naturalKey",
+    "contentHash",
+    "extractedAt",
+    "payload"
+  ],
+  "type": "object"
+}

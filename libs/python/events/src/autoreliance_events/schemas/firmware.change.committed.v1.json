@@ -1,0 +1,91 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "firmware.change.committed",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactCanonicalId": {
+          "description": "Canonical_ID of the changed Canonical_Software_Artifact (Req 5.1).",
+          "format": "uuid",
+          "type": "string"
+        },
+        "commitId": {
+          "description": "Source commit identifier, when known (Evidence_Chain).",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "committedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "firmwareBuildId": {
+          "description": "Firmware build identifier, when known (Evidence_Chain).",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "firmwareChangeId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "newVersion": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "origin": {
+          "description": "Submitted through the API_Gateway or detected from a connector (Req 5.1).",
+          "enum": [
+            "gateway",
+            "connector"
+          ],
+          "type": "string"
+        },
+        "previousVersion": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "firmwareChangeId",
+        "artifactCanonicalId",
+        "previousVersion",
+        "newVersion",
+        "origin",
+        "committedAt"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,167 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "configuration.risk.scored",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "contains": {
+            "properties": {
+              "type": {
+                "const": "rule-result"
+              }
+            },
+            "type": "object"
+          },
+          "description": "At least one citation is a rule result that produced the score (Req 7.10); graph entities and Evidence_Items may be cited as well.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "rule-result",
+                  "graph-entity",
+                  "evidence-item"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Lowered when rules are not-evaluable.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "estimate": {
+          "const": true,
+          "type": "boolean"
+        },
+        "modelVersion": {
+          "description": "Version of the scoring function.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "requiresHumanReview": {
+          "const": true,
+          "type": "boolean"
+        },
+        "ruleFactors": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "contribution": {
+                "description": "Zero for pass; non-negative for fail and not-evaluable.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "ruleId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "ruleResultId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "pass",
+                  "fail",
+                  "not-evaluable"
+                ],
+                "type": "string"
+              },
+              "weight": {
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "ruleId",
+              "ruleResultId",
+              "status",
+              "weight",
+              "contribution"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ruleSetVersion": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "score": {
+          "description": "Configuration risk score, higher means riskier. Derived from rule results.",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "snapshotCanonicalId": {
+          "description": "Canonical_ID of the validated Canonical_Configuration_Snapshot.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "validationResultId": {
+          "description": "Identifier of the configuration validation result the score derives from.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshotCanonicalId",
+        "validationResultId",
+        "ruleSetVersion",
+        "score",
+        "confidence",
+        "estimate",
+        "requiresHumanReview",
+        "modelVersion",
+        "ruleFactors",
+        "citations"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

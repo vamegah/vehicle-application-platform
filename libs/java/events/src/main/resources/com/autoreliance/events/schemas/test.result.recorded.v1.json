@@ -1,0 +1,138 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "test.result.recorded",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "ciSystem": {
+          "enum": [
+            "azure-devops",
+            "jenkins",
+            "sample"
+          ],
+          "type": "string"
+        },
+        "commitId": {
+          "description": "Source commit identifier, when the CI system reports it (Evidence_Chain).",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "coveredEntityCanonicalIds": {
+          "description": "Canonical_IDs of the entities this test covers. A failed result covers nothing (Req 9.8).",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "durationMs": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "environment": {
+          "enum": [
+            "ci",
+            "sil",
+            "hil"
+          ],
+          "type": "string"
+        },
+        "finishedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "firmwareBuildId": {
+          "description": "Firmware build identifier, when the CI system reports it (Evidence_Chain).",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "occurrenceVersion": {
+          "description": "Per-test-result sequence number. With the envelope version it orders versions (Req 8.4).",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "result": {
+          "enum": [
+            "passed",
+            "failed",
+            "skipped",
+            "error"
+          ],
+          "type": "string"
+        },
+        "softwareArtifactCanonicalId": {
+          "description": "Canonical_ID of the Canonical_Software_Artifact under test.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "testCaseId": {
+          "description": "Identifier of the test case in the tenant's test catalog.",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        "testResultId": {
+          "description": "Stable identifier of the test result across its versions.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "testRunId": {
+          "description": "CI run identifier, used in the Evidence_Chain (Req 8.6).",
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "testResultId",
+        "occurrenceVersion",
+        "testCaseId",
+        "testRunId",
+        "result",
+        "softwareArtifactCanonicalId",
+        "coveredEntityCanonicalIds",
+        "ciSystem",
+        "environment",
+        "finishedAt"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

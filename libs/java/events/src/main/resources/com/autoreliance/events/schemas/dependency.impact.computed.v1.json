@@ -1,0 +1,143 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "dependency.impact.computed",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "affected": {
+          "description": "Every directly and transitively affected entity with its dependency path and depth (Req 5.2, 5.3). Empty when nothing depends on the changed artifact.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "canonicalId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "depth": {
+                "description": "Traversal depth; equals the number of path steps.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "entityType": {
+                "enum": [
+                  "ecu",
+                  "firmware-version",
+                  "calibration-file",
+                  "sensor",
+                  "cloud-service",
+                  "configuration-snapshot"
+                ],
+                "type": "string"
+              },
+              "path": {
+                "description": "The relationships from the changed artifact to this entity, in order.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "fromCanonicalId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "relationship": {
+                      "enum": [
+                        "depends-on",
+                        "communicates-with",
+                        "calibrated-by",
+                        "installed-on"
+                      ],
+                      "type": "string"
+                    },
+                    "toCanonicalId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fromCanonicalId",
+                    "relationship",
+                    "toCanonicalId"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "canonicalId",
+              "entityType",
+              "depth",
+              "path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "changedArtifactCanonicalId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "computedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "firmwareChangeId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "impactResultId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "maxDepth": {
+          "description": "The configured maximum traversal depth (Req 5.5).",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "truncated": {
+          "description": "True when the depth limit was reached before the frontier emptied (Req 5.5).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "impactResultId",
+        "firmwareChangeId",
+        "changedArtifactCanonicalId",
+        "maxDepth",
+        "truncated",
+        "computedAt",
+        "affected"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

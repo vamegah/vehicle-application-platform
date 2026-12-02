@@ -1,0 +1,143 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "contentHash": {
+      "description": "SHA-256 (lowercase hex) of the RFC 8785 canonical JSON form of the ACL-mapped payload object, computed by the connector. A value equal to the stored one means no-op.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "eventId": {
+      "description": "Deterministic UUIDv5 derived from tenantId, eventType, naturalKey, contentHash, and extractedAt. The consumer idempotency key.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "erp.purchaseorder.updated",
+      "type": "string"
+    },
+    "extractedAt": {
+      "description": "Set by the connector when it extracted the record.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "naturalKey": {
+      "description": "Built by the connector from named source columns, never supplied by the source. Composition: <sourceSystem>|<PO_NO> (fictional ERP column mapped by the Anti_Corruption_Layer). Segments are trimmed, case-preserved, and percent-encoded for the characters | and %. An empty segment makes the ACL reject the record. The second segment equals payload.purchaseOrderNumber, percent-encoded.",
+      "maxLength": 512,
+      "minLength": 3,
+      "pattern": "^[^|]+\\|[^|]+$",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "lineNumber": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "partNumber": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "quantityDelivered": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "quantityOrdered": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "supplierBatch": {
+                "description": "Together with partNumber this resolves to a Canonical_Component_Instance.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "lineNumber",
+              "partNumber",
+              "quantityOrdered",
+              "quantityDelivered"
+            ],
+            "type": "object"
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "type": "array"
+        },
+        "purchaseOrderNumber": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "confirmed",
+            "partially-delivered",
+            "delivered",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        "supplierCode": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "purchaseOrderNumber",
+        "supplierCode",
+        "status",
+        "lines",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sourceRecordVersion": {
+      "description": "Optional. Monotonic per source record when the source provides a version. When present on the event and on the stored record it decides ordering; otherwise (extractedAt, contentHash) decides.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "sourceSystem": {
+      "description": "Source-ingestion envelope field. The source system the record was extracted from (fictional in Phase 1).",
+      "minLength": 1,
+      "type": "string"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "sourceSystem",
+    "naturalKey",
+    "contentHash",
+    "extractedAt",
+    "payload"
+  ],
+  "type": "object"
+}
