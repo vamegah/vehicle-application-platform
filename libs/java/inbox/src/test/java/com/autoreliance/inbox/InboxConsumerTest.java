@@ -593,6 +593,57 @@ class InboxConsumerTest {
         assertThat(onlyDeadLetter(l).get("originalOffset").asLong()).isZero();
     }
 
+    // ------------------------------------------------------------------ observer (task 4.5)
+
+    @Test
+    void theObserverSeesEveryRecordAndItsTraceReachesTheHandler() throws Exception {
+        Lane l = lane();
+        ObjectNode ok = event();
+        ObjectNode bad = event();
+        bad.put("version", 2);
+        send(l.topic(), ok, new TraceContext(TRACEPARENT, null));
+        send(l.topic(), bad, null);
+        TraceContext consumerSpan = new TraceContext("00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01", null);
+        List<String> calls = new CopyOnWriteArrayList<>();
+        InboxObserver observer = new InboxObserver() {
+            @Override
+            public Processing start(InboundEvent event, String consumerGroup) {
+                calls.add("start " + event.eventId() + " " + consumerGroup + " " + event.trace().traceparent());
+                return new Processing() {
+                    @Override
+                    public TraceContext trace() {
+                        return consumerSpan;
+                    }
+
+                    @Override
+                    public void outcome(Outcome outcome) {
+                        calls.add("outcome " + outcome.kind());
+                    }
+
+                    @Override
+                    public void close() {
+                        calls.add("close");
+                    }
+                };
+            }
+
+            @Override
+            public void deadLettered(String consumerGroup, String topic, FailureKind kind) {
+                calls.add("dlt " + consumerGroup + " " + topic + " " + kind.wire());
+            }
+        };
+        ProbeHandler handler = new ProbeHandler();
+        Settings s = new Settings(SCHEMA, l.group(), "release-assurance", Set.of(l.topic()), 3, Duration.ofMillis(10), Duration.ofSeconds(30));
+        try (KafkaConsumer<String, byte[]> kc = kafkaConsumer(l)) {
+            InboxConsumer ic = new InboxConsumer(contextDataSource, s, () -> Set.of(UUID.fromString(tenant)), kc, producer, handler, observer);
+            ic.subscribe();
+            assertThat(drain(ic, 2)).extracting(Outcome::kind).containsExactly(Kind.PROCESSED, Kind.DEAD_LETTERED);
+        }
+        assertThat(handler.seen).singleElement().satisfies(e -> assertThat(e.trace()).isEqualTo(consumerSpan));
+        assertThat(calls).containsExactly("start " + ok.get("eventId").asString() + " " + l.group() + " " + TRACEPARENT,
+                "outcome PROCESSED", "close", "dlt " + l.group() + " " + l.topic() + " unsupported-version");
+    }
+
     // ------------------------------------------------------------------ subscription helper
 
     @Test
