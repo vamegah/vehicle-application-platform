@@ -43,6 +43,12 @@ def generate() -> dict[str, str]:
         "PG_RELEASE_PASSWORD": secrets.token_hex(24),
         "PG_AUDIT_PASSWORD": secrets.token_hex(24),
         "PG_AUDIT_APP_PASSWORD": secrets.token_hex(24),
+        # Outbox relay roles (task 4.2).
+        "PG_DATA_READINESS_RELAY_PASSWORD": secrets.token_hex(24),
+        "PG_LEGACY_INTEGRATION_RELAY_PASSWORD": secrets.token_hex(24),
+        "PG_INTEGRATION_RELAY_PASSWORD": secrets.token_hex(24),
+        "PG_CONFIGURATION_RELAY_PASSWORD": secrets.token_hex(24),
+        "PG_RELEASE_RELAY_PASSWORD": secrets.token_hex(24),
         "NEO4J_PASSWORD": secrets.token_hex(24),
         "REDIS_PASSWORD": secrets.token_hex(24),
         "GRAFANA_ADMIN_PASSWORD": secrets.token_hex(24),

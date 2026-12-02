@@ -1,0 +1,68 @@
+package com.autoreliance.outbox;
+
+import com.autoreliance.events.EventValidator;
+import com.autoreliance.events.Keys;
+import com.autoreliance.events.TraceHeaders;
+import com.autoreliance.events.TraceHeaders.TraceContext;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Writes an event into the context's outbox on the caller's connection, inside the caller's transaction, so the
+ * state change and its event commit together or not at all (Req 17.7). The event is validated first
+ * ({@link EventValidator#validateOutbound}); an invalid event is never stored. The row keeps the topic, the
+ * partition key from the contract's key field, and the trace headers, which the relay publishes unchanged. The
+ * caller's transaction must carry {@code app.tenant_id} equal to the event's tenant: the tenant policy rejects
+ * any other row.
+ */
+public final class OutboxWriter {
+
+    private static final Pattern SCHEMA = Pattern.compile("^[a-z][a-z_]*$");
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+    private final String schema;
+
+    public OutboxWriter(String schema) {
+        if (!SCHEMA.matcher(schema).matches()) {
+            throw new IllegalArgumentException("not a context schema name: " + schema);
+        }
+        this.schema = schema;
+    }
+
+    /** Validates the event and inserts its outbox row; returns the eventId (the row id). */
+    public UUID write(Connection connection, JsonNode event, TraceContext trace) throws SQLException {
+        EventValidator.validateOutbound(event);
+        String key = Keys.partitionKeyFor(event);
+        ObjectNode headers = MAPPER.createObjectNode();
+        if (trace != null) {
+            if (!TraceHeaders.validTraceparent(trace.traceparent())) {
+                throw new IllegalArgumentException("invalid traceparent");
+            }
+            headers.put(TraceHeaders.TRACEPARENT, trace.traceparent());
+            if (trace.tracestate() != null && !trace.tracestate().isEmpty()) {
+                headers.put(TraceHeaders.TRACESTATE, trace.tracestate());
+            }
+        }
+        UUID id = UUID.fromString(event.get("eventId").asString());
+        String sql = "INSERT INTO " + schema + ".outbox (id, tenant_id, aggregate_id, event_type, topic, partition_key, headers, payload) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setObject(1, id);
+            ps.setObject(2, UUID.fromString(event.get("tenantId").asString()));
+            ps.setString(3, key.substring(key.indexOf(':') + 1));
+            ps.setString(4, event.get("eventType").asString());
+            ps.setString(5, event.get("eventType").asString()); // topic name = eventType (api-standards.md)
+            ps.setString(6, key);
+            ps.setString(7, MAPPER.writeValueAsString(headers));
+            ps.setString(8, MAPPER.writeValueAsString(event));
+            ps.executeUpdate();
+        }
+        return id;
+    }
+}

@@ -21,7 +21,8 @@ from testcontainers.core.container import DockerContainer
 SERVICE = Path(__file__).resolve().parents[1]
 REPO = SERVICE.parents[1]
 PLATFORM = REPO / "platform"
-LOGIN_ROLES = ("data_readiness", "legacy_integration", "integration", "configuration", "release", "audit", "audit_app")
+LOGIN_ROLES = ("data_readiness", "legacy_integration", "integration", "configuration", "release", "audit", "audit_app",
+               "data_readiness_relay", "legacy_integration_relay", "integration_relay", "configuration_relay", "release_relay")
 SCHEMA = "data_readiness"
 BASELINE_TABLES = {"outbox", "inbox_event"}
 
@@ -94,7 +95,7 @@ def test_alembic_applies_the_baseline_to_an_empty_database(migrated):
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = %s AND c.relkind = 'r'", (SCHEMA,))}
         assert tables == BASELINE_TABLES | {"alembic_version"}
-        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0001_baseline"
+        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0002_outbox_relay"
 
 
 def test_version_table_is_only_in_the_context_schema(migrated):
@@ -116,6 +117,25 @@ def test_baseline_tables_have_forced_rls_and_are_owned_by_the_role(migrated):
                 (SCHEMA, table)).fetchone()
             assert row == (True, True, SCHEMA, 1, "uuid"), (table, row)
             assert scalar(conn, f"SELECT count(*) FROM {SCHEMA}.{table}") == 0, "zero rows without a tenant"
+
+
+def test_outbox_relay_columns_and_relay_role_access(migrated):
+    # Task 4.2: the publish columns, and the relay role reads every tenant's outbox row and nothing else.
+    with connect(migrated, SCHEMA) as conn:
+        cols = {r[0] for r in conn.execute("SELECT column_name FROM information_schema.columns WHERE table_schema = %s "
+                                           "AND table_name = 'outbox'", (SCHEMA,))}
+        assert {"topic", "partition_key", "headers", "attempts", "last_error", "published_at"} <= cols
+        conn.execute("SELECT set_config('app.tenant_id', %s, false)", ("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",))
+        conn.execute("INSERT INTO data_readiness.outbox (id, tenant_id, aggregate_id, event_type, topic, partition_key, payload) "
+                     "VALUES (gen_random_uuid(), %s, 'x', 'vehicle.identity.resolved', 'vehicle.identity.resolved', 'k', '{}')",
+                     ("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",))
+    with connect(migrated, "data_readiness_relay") as relay:
+        assert scalar(relay, "SELECT count(*) FROM data_readiness.outbox") >= 1
+        relay.execute("UPDATE data_readiness.outbox SET published_at = now()")
+        for sql in ("SELECT count(*) FROM data_readiness.inbox_event", "UPDATE data_readiness.outbox SET payload = '{}'",
+                    "DELETE FROM data_readiness.outbox"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                relay.execute(sql)
 
 
 def test_upgrade_again_is_a_no_op(migrated):

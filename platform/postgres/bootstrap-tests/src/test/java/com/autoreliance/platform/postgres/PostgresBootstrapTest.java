@@ -49,7 +49,15 @@ class PostgresBootstrapTest {
 
     /** Every login role the bootstrap creates: the six context roles and the audit application role. */
     static final List<String> LOGIN_ROLES = java.util.stream.Stream
-            .concat(CONTEXT_ROLES.stream(), java.util.stream.Stream.of("audit_app")).toList();
+            .concat(CONTEXT_ROLES.stream(), java.util.stream.Stream.of("audit_app", "data_readiness_relay", "legacy_integration_relay", "integration_relay", "configuration_relay", "release_relay")).toList();
+
+    /** Outbox relay roles (task 4.2): USAGE on their own schema only; table grants come with the outbox migration. */
+    static final List<String> RELAY_ROLES = List.of("data_readiness_relay", "legacy_integration_relay", "integration_relay", "configuration_relay", "release_relay");
+
+    /** The schema a login role may use: its own, audit for audit_app, the context schema for a relay role. */
+    static String ownSchema(String role) {
+        return role.equals("audit_app") ? "audit" : role.endsWith("_relay") ? role.substring(0, role.length() - "_relay".length()) : role;
+    }
 
     static final Path PLATFORM = Path.of("").toAbsolutePath().getParent().getParent();
 
@@ -160,12 +168,11 @@ class PostgresBootstrapTest {
 
     @Test
     void everyContextRoleIsDeniedEveryOtherContextsSchema() throws Exception {
-        List<String> roles = new ArrayList<>(CONTEXT_ROLES);
-        roles.add("audit_app");
+        List<String> roles = new ArrayList<>(LOGIN_ROLES);
         int pairs = 0;
         for (String caller : roles) {
             for (String owner : CONTEXT_ROLES) {
-                if (caller.equals(owner) || (caller.equals("audit_app") && owner.equals("audit"))) {
+                if (ownSchema(caller).equals(owner)) {
                     continue;
                 }
                 pairs++;
@@ -180,7 +187,7 @@ class PostgresBootstrapTest {
                 }
             }
         }
-        assertThat(pairs).isEqualTo(6 * 5 + 5);
+        assertThat(pairs).isEqualTo(6 * 5 + 5 + 5 * 5);
     }
 
     @Test
@@ -199,12 +206,11 @@ class PostgresBootstrapTest {
 
     @Test
     void noRoleHoldsAnyPrivilegeOnAnotherSchema() throws Exception {
-        List<String> roles = new ArrayList<>(CONTEXT_ROLES);
-        roles.add("audit_app");
+        List<String> roles = new ArrayList<>(LOGIN_ROLES);
         try (Connection c = superuser(); Statement s = c.createStatement()) {
             for (String role : roles) {
                 for (String schema : CONTEXT_ROLES) {
-                    boolean own = role.equals(schema) || (role.equals("audit_app") && schema.equals("audit"));
+                    boolean own = ownSchema(role).equals(schema);
                     try (ResultSet rs = s.executeQuery("SELECT has_schema_privilege('" + role + "', '" + schema
                             + "', 'USAGE'), has_schema_privilege('" + role + "', '" + schema + "', 'CREATE')")) {
                         rs.next();
@@ -354,7 +360,8 @@ class PostgresBootstrapTest {
             }
             try (ResultSet rs = s.executeQuery("SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolinherit "
                     + "FROM pg_roles WHERE rolname IN ('data_readiness', 'legacy_integration', 'integration', "
-                    + "'configuration', 'release', 'audit', 'audit_app')")) {
+                    + "'configuration', 'release', 'audit', 'audit_app', " + RELAY_ROLES.stream().map(r -> "'" + r + "'")
+                    .collect(java.util.stream.Collectors.joining(", ")) + ")")) {
                 int n = 0;
                 while (rs.next()) {
                     n++;
@@ -362,7 +369,7 @@ class PostgresBootstrapTest {
                         assertThat(rs.getBoolean(col)).as("%s attribute %d", rs.getString(1), col).isFalse();
                     }
                 }
-                assertThat(n).isEqualTo(7);
+                assertThat(n).isEqualTo(12);
             }
         }
     }

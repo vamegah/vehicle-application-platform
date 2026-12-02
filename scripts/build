@@ -30,6 +30,7 @@ LEDGER = ROOT / "DEPENDENCIES.lock.md"
 JAVA_MODULES = (
     "libs/java/postgres-test-support",
     "libs/java/events",
+    "libs/java/outbox",
     "services/legacy-integration",
     "services/integration-intelligence",
     "services/configuration-assurance",

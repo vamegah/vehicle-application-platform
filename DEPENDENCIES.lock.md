@@ -94,6 +94,7 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | pytest-asyncio | 1.5.0 | PyPI, 2026-11-26. Planned (task 4.1). |
 | hypothesis | 6.170.17 | PyPI, 2026-11-26. Planned (task 4.6). |
 | pact-python | 4.2.0 | PyPI, 2026-11-26 (requires Python 3.11 or later). Planned (task 15.3). |
+| confluent-kafka | 2.16.2 | APPROVED by the user on 2026-12-02 (task 4.2). The Python Kafka client, built on librdkafka (bundled in the cp312 wheels for Linux and Windows). PyPI, 2026-12-02 (released 2026-11-18; Apache-2.0). Used by the `outbox` extra of `libs/python/events` (idempotent producer, `acks=all`); the consumers of `data-readiness` (tasks 6.12, 6.13) use the same client. |
 | testcontainers | 4.15.0 | PyPI, 2026-11-26. Python Testcontainers. Object-store tests use `DockerContainer` with the digest-pinned Garage image; no object-store-specific module (`scripts/verification/python/test_garage_boto3_smoke.py`). Used by the data-readiness migration test (task 1.5). |
 | PyYAML | 6.0.4 | APPROVED by the user on 2026-11-26 for the contract tests (task 2.1). Reads the AsyncAPI YAML contracts. PyPI, 2026-11-26 (requires Python 3.10 or later). Used in `contracts/tests/requirements.txt` and, to parse the rendered Kustomize output, `platform/k8s/tests/requirements.txt` (task 1.6). |
 | jsonschema | 4.26.0 | APPROVED by the user on 2026-11-26 for the contract tests (task 2.1). Validates golden examples against the AsyncAPI payload schemas (Draft 7). PyPI, 2026-11-26 (requires Python 3.10 or later). Its `date-time` check needs an extra package, so the tests use a standard-library check instead. Used in `contracts/tests/requirements.txt` and, approved for runtime use by the user on 2026-12-01 (task 4.1), in the shared Python event library `libs/python/events` (Draft 7 validation of envelopes against the bundled contract schemas). |
@@ -103,7 +104,7 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | rpds-py | 2026.9.1 | Pinned exactly as a dependency of jsonschema and referencing (task 2.1, approved with jsonschema). PyPI, 2026-11-26 (requires Python 3.11 or later; wheels for 3.11 and 3.12). |
 | typing-extensions | 4.16.0 | Pinned exactly as a dependency of referencing on Python below 3.13 (task 2.1, approved with jsonschema). PyPI, 2026-11-26. `pip freeze` of a clean virtual environment installed from `contracts/tests/requirements.txt` shows exactly these seven packages, and `pip check` reports no broken requirement. |
 
-No Python Kafka client is named in the spec and none is recorded here. Adding one needs its own row and a user decision (the spec names only the Java Kafka clients).
+The Python Kafka client is `confluent-kafka` (row above), decided by the user on 2026-12-02 for task 4.2.
 
 ## Node (web)
 Toolchain: Node 24.22.3 (Active LTS, 2025-10-28 to 2028-04-30; read from nodejs.org/dist/index.json and endoflife.date on 2026-11-26). Node 26.13.1 also became LTS on 2026-10-28 and is not selected. Every package below declares an engines range that includes Node 24.22.3 (checked with `npm view` on 2026-11-26). `npm install --package-lock-only` over the whole set below resolved with no peer conflict.

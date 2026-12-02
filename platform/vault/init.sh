@@ -19,6 +19,7 @@ set -eu
 : "${LEGACY_INTEGRATION_ACCESS_KEY_ID:?}" "${LEGACY_INTEGRATION_SECRET_ACCESS_KEY:?}"
 : "${DATA_READINESS_ACCESS_KEY_ID:?}" "${DATA_READINESS_SECRET_ACCESS_KEY:?}"
 : "${PG_DATA_READINESS_PASSWORD:?}" "${PG_LEGACY_INTEGRATION_PASSWORD:?}" "${PG_INTEGRATION_PASSWORD:?}" "${PG_CONFIGURATION_PASSWORD:?}" "${PG_RELEASE_PASSWORD:?}" "${PG_AUDIT_PASSWORD:?}" "${PG_AUDIT_APP_PASSWORD:?}"
+: "${PG_DATA_READINESS_RELAY_PASSWORD:?}" "${PG_LEGACY_INTEGRATION_RELAY_PASSWORD:?}" "${PG_INTEGRATION_RELAY_PASSWORD:?}" "${PG_CONFIGURATION_RELAY_PASSWORD:?}" "${PG_RELEASE_RELAY_PASSWORD:?}"
 
 log() { echo "vault-init: $*"; }
 
@@ -65,6 +66,11 @@ ensure_kv platform/postgres/integration username="integration" password="${PG_IN
 ensure_kv platform/postgres/configuration username="configuration" password="${PG_CONFIGURATION_PASSWORD}" host="postgres" port="5432" database="autoreliance"
 ensure_kv platform/postgres/release username="release" password="${PG_RELEASE_PASSWORD}" host="postgres" port="5432" database="autoreliance"
 ensure_kv platform/postgres/audit username="audit" password="${PG_AUDIT_PASSWORD}" host="postgres" port="5432" database="autoreliance"
+ensure_kv platform/postgres/data_readiness_relay username="data_readiness_relay" password="${PG_DATA_READINESS_RELAY_PASSWORD}" host="postgres" port="5432" database="autoreliance"
+ensure_kv platform/postgres/legacy_integration_relay username="legacy_integration_relay" password="${PG_LEGACY_INTEGRATION_RELAY_PASSWORD}" host="postgres" port="5432" database="autoreliance"
+ensure_kv platform/postgres/integration_relay username="integration_relay" password="${PG_INTEGRATION_RELAY_PASSWORD}" host="postgres" port="5432" database="autoreliance"
+ensure_kv platform/postgres/configuration_relay username="configuration_relay" password="${PG_CONFIGURATION_RELAY_PASSWORD}" host="postgres" port="5432" database="autoreliance"
+ensure_kv platform/postgres/release_relay username="release_relay" password="${PG_RELEASE_RELAY_PASSWORD}" host="postgres" port="5432" database="autoreliance"
 ensure_kv platform/postgres/audit_app username="audit_app" password="${PG_AUDIT_APP_PASSWORD}" host="postgres" port="5432" database="autoreliance"
 
 for tenant in $SEED_TENANT_IDS; do
