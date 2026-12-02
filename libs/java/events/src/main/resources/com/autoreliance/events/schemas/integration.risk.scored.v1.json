@@ -1,0 +1,148 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "integration.risk.scored",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "artifactCanonicalId": {
+          "description": "Canonical_ID of the changed Canonical_Software_Artifact.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "citations": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "graph-entity",
+                  "evidence-item"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "confidence": {
+          "description": "Lowered when a factor is unavailable.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "estimate": {
+          "const": true,
+          "description": "Always a model-generated estimate.",
+          "type": "boolean"
+        },
+        "factors": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "type": "boolean"
+              },
+              "contribution": {
+                "description": "Non-negative contribution to the score; absent when unavailable.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "supportingIds": {
+                "description": "Graph entity or Evidence_Item identifiers supporting the factor.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "weight": {
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "name",
+              "weight",
+              "available"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "firmwareChangeId": {
+          "description": "Identifier of the firmware change that was scored.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "modelVersion": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "requiresHumanReview": {
+          "const": true,
+          "type": "boolean"
+        },
+        "score": {
+          "description": "Integration risk score, higher means riskier.",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "firmwareChangeId",
+        "artifactCanonicalId",
+        "score",
+        "confidence",
+        "estimate",
+        "requiresHumanReview",
+        "modelVersion",
+        "factors",
+        "citations"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

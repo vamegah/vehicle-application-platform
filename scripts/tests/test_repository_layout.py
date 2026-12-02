@@ -280,7 +280,8 @@ class BuildRunnerCoverage(unittest.TestCase):
         self.assertEqual(set(self.runner.JAVA_MODULES), found)
 
     def test_runner_lists_every_python_and_web_module(self):
-        py = {p.parent.relative_to(REPO).as_posix() for p in (REPO / "services").rglob("pyproject.toml") if ".venv" not in p.parts}
+        py = {p.parent.relative_to(REPO).as_posix() for top in ("services", "libs")
+              for p in (REPO / top).rglob("pyproject.toml") if ".venv" not in p.parts}
         self.assertEqual(set(self.runner.PYTHON_MODULES), py)
         web = {p.parent.relative_to(REPO).as_posix() for p in (REPO / "apps").glob("*/package.json")}
         self.assertEqual(set(self.runner.WEB_MODULES), web)

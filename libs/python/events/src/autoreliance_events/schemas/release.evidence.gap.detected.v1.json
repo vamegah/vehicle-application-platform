@@ -1,0 +1,113 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "release.evidence.gap.detected",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "detectedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "evidenceScoreId": {
+          "description": "The evidence-sufficiency score computed together with the gaps.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "gaps": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "affectedEntityCanonicalId": {
+                "description": "The affected entity with no sufficient covering Evidence_Item (Req 9.3).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "gapId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "missingCategory": {
+                "description": "The required evidence category of the tenant release policy that is missing (Req 9.2).",
+                "enum": [
+                  "test-coverage",
+                  "configuration-validation",
+                  "evidence-recency"
+                ],
+                "type": "string"
+              },
+              "openedAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "reason": {
+                "description": "failed-evidence when the only covering item failed (Req 9.8).",
+                "enum": [
+                  "no-evidence",
+                  "failed-evidence",
+                  "stale-evidence"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "gapId",
+              "affectedEntityCanonicalId",
+              "missingCategory",
+              "openedAt"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "policyVersion": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "releaseCandidateId": {
+          "description": "The Release_Candidate the gaps belong to (Req 9.4).",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "releaseCandidateId",
+        "evidenceScoreId",
+        "policyVersion",
+        "detectedAt",
+        "gaps"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

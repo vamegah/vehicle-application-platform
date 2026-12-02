@@ -1,0 +1,194 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "audit.event.recorded",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "An audited action inside a tenant (Req 16.1, 16.2).",
+          "properties": {
+            "action": {
+              "description": "Dotted action name, for example release-evidence.read, authorization.denied, verdict.issued, connector-run.completed.",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+              "type": "string"
+            },
+            "actor": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "user",
+                    "service"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "id"
+              ],
+              "type": "object"
+            },
+            "details": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Optional string details, for example connector record counts. Never a credential.",
+              "type": "object"
+            },
+            "occurredAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "resourceId": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "resourceType": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "result": {
+              "enum": [
+                "success",
+                "failure",
+                "denied",
+                "error"
+              ],
+              "type": "string"
+            },
+            "sourceContext": {
+              "enum": [
+                "data-readiness",
+                "legacy-integration",
+                "integration-intelligence",
+                "configuration-assurance",
+                "release-assurance",
+                "api-gateway"
+              ],
+              "type": "string"
+            },
+            "traceId": {
+              "description": "W3C trace ID of the audited request (Req 19.5).",
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sourceContext",
+            "actor",
+            "action",
+            "resourceType",
+            "resourceId",
+            "result",
+            "occurredAt",
+            "traceId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A call to a route under /admin/ by a platform-operator principal (Req 16.9). Written to the outbox before the response is returned, for allowed and for denied calls.",
+          "properties": {
+            "action": {
+              "description": "Dotted action name, for example admin.layout.read or admin.layout-cache.read.",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+              "type": "string"
+            },
+            "occurredAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "operatorPrincipal": {
+              "description": "The authenticated platform-operator principal. Not a tenant identifier.",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "result": {
+              "enum": [
+                "allowed",
+                "denied",
+                "error"
+              ],
+              "type": "string"
+            },
+            "route": {
+              "description": "The called route template, for example /admin/v1/layout/{tenantId}.",
+              "pattern": "^/admin/v[0-9]+/",
+              "type": "string"
+            },
+            "sourceContext": {
+              "enum": [
+                "data-readiness",
+                "legacy-integration",
+                "integration-intelligence",
+                "configuration-assurance",
+                "release-assurance",
+                "api-gateway"
+              ],
+              "type": "string"
+            },
+            "targetTenantId": {
+              "description": "The tenant named in the /admin/ path. Equal to the envelope tenantId.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "traceId": {
+              "description": "W3C trace ID of the audited request (Req 19.5).",
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sourceContext",
+            "operatorPrincipal",
+            "targetTenantId",
+            "action",
+            "result",
+            "occurredAt",
+            "traceId"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "tenantId": {
+      "description": "The audited tenant. For an operator record it is the target tenant.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,149 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "contentHash": {
+      "description": "SHA-256 (lowercase hex) of the RFC 8785 canonical JSON form of the ACL-mapped payload object, computed by the connector. A value equal to the stored one means no-op.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "eventId": {
+      "description": "Deterministic UUIDv5 derived from tenantId, eventType, naturalKey, contentHash, and extractedAt. The consumer idempotency key.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "erp.masterdata.changed",
+      "type": "string"
+    },
+    "extractedAt": {
+      "description": "Set by the connector when it extracted the record.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "naturalKey": {
+      "description": "Built by the connector from named source columns, never supplied by the source. Composition: <sourceSystem>|part|<MATERIAL_NO>|<PLANT_CD> for a part, and <sourceSystem>|supplier|<VENDOR_NO>|<COMPANY_CD> for a supplier (fictional ERP columns mapped by the Anti_Corruption_Layer). Segments are trimmed, case-preserved, and percent-encoded for the characters | and %. An empty segment makes the ACL reject the record. The second segment equals payload.masterDataType and the third equals payload.partNumber (part) or payload.supplierCode (supplier), percent-encoded.",
+      "maxLength": 512,
+      "minLength": 3,
+      "pattern": "^[^|]+\\|(part|supplier)\\|[^|]+\\|[^|]+$",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "masterDataType": {
+                "const": "part"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "partNumber"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "masterDataType": {
+                "const": "supplier"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "supplierCode"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "changeType": {
+          "enum": [
+            "created",
+            "updated",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "changedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 512,
+          "type": "string"
+        },
+        "effectiveFrom": {
+          "format": "date",
+          "type": "string"
+        },
+        "hardwareRevision": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "masterDataType": {
+          "enum": [
+            "part",
+            "supplier"
+          ],
+          "type": "string"
+        },
+        "partNumber": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "supplierCode": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "masterDataType",
+        "changeType",
+        "changedAt"
+      ],
+      "type": "object"
+    },
+    "sourceRecordVersion": {
+      "description": "Optional. Monotonic per source record when the source provides a version. When present on the event and on the stored record it decides ordering; otherwise (extractedAt, contentHash) decides.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "sourceSystem": {
+      "description": "Source-ingestion envelope field. The source system the record was extracted from (fictional in Phase 1).",
+      "minLength": 1,
+      "type": "string"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "sourceSystem",
+    "naturalKey",
+    "contentHash",
+    "extractedAt",
+    "payload"
+  ],
+  "type": "object"
+}

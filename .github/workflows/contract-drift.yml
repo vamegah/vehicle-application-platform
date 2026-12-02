@@ -44,6 +44,10 @@ jobs:
           rm kubectl
       - name: Drift fixtures
         run: python scripts/ci/run-drift-checks
+      - name: Event library catalog, bundled schemas, and shared test vectors are up to date (task 4.1)
+        run: |
+          python libs/tools/generate_event_types.py --check
+          python libs/tools/build_test_vectors.py --check
 
   event-compat:
     runs-on: ubuntu-latest

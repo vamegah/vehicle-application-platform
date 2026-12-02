@@ -1,0 +1,154 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "eventType": {
+      "const": "release.risk.scored",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "evidence-item",
+                  "evidence-gap",
+                  "evidence-score"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "decisionSupportOnly": {
+          "const": true,
+          "description": "Output is decision support and never a certification.",
+          "type": "boolean"
+        },
+        "inputs": {
+          "additionalProperties": false,
+          "properties": {
+            "configurationRiskEvidenceItemId": {
+              "description": "Evidence_Item holding the consumed configuration.risk.scored event; absent when unavailable.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "evidenceScoreId": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "evidenceSufficiencyScore": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "integrationRiskEvidenceItemId": {
+              "description": "Evidence_Item holding the consumed integration.risk.scored event; absent when unavailable.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "openGapIds": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "evidenceScoreId",
+            "evidenceSufficiencyScore",
+            "openGapIds"
+          ],
+          "type": "object"
+        },
+        "policyVersion": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "releaseCandidateId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "score": {
+          "description": "Release risk score, higher means riskier. Deterministic function of the Release_Projection.",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "scoringVersion": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "softwareArtifactCanonicalId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "unavailableInputs": {
+          "description": "Inputs that were unavailable when the score was computed. Each contributes zero to the score and is listed here, so a low score caused by missing evidence is visible (design: Release_Risk_Scorer).",
+          "items": {
+            "enum": [
+              "integration-risk",
+              "configuration-risk",
+              "configuration-validation"
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "releaseCandidateId",
+        "softwareArtifactCanonicalId",
+        "score",
+        "policyVersion",
+        "scoringVersion",
+        "decisionSupportOnly",
+        "inputs",
+        "unavailableInputs",
+        "citations"
+      ],
+      "type": "object"
+    },
+    "tenantId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "tenantId",
+    "occurredAt",
+    "payload"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Generate the event catalog and bundled schemas of the shared event libraries from contracts/asyncapi (task 4.1).
+
+    python libs/tools/generate_event_types.py            # write the generated files
+    python libs/tools/generate_event_types.py --check    # fail, naming the file, when the committed output is stale
+
+For every event type and version in the AsyncAPI contracts (the envelope's eventType and version consts):
+  - the fully resolved envelope schema (JSON, no $ref) into both libraries' resources, identical bytes;
+  - one catalog entry, in Java (EventCatalog.java) and Python (catalog.py): envelope kind (base or source-ingestion),
+    partition-key field and where it lives (envelope or payload, from the Kafka key description in the contract),
+    the UUIDv5 eventId rule (x-event-id), and the schema resource name.
+Payloads stay JSON trees validated against the bundled schema; no per-field payload class is generated.
+Requires PyYAML; reuses the $ref resolver of contracts/tools/check_event_compat.py.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "contracts" / "tools"))
+from check_event_compat import Resolver, find_const  # noqa: E402
+
+ASYNCAPI = REPO / "contracts" / "asyncapi"
+JAVA_PKG = "com.autoreliance.events"
+JAVA_SCHEMAS = Path("libs/java/events/src/main/resources/com/autoreliance/events/schemas")
+JAVA_CATALOG = Path("libs/java/events/src/main/java/com/autoreliance/events/EventCatalog.java")
+PY_SCHEMAS = Path("libs/python/events/src/autoreliance_events/schemas")
+PY_CATALOG = Path("libs/python/events/src/autoreliance_events/catalog.py")
+SOURCE_FIELDS = {"sourceSystem", "naturalKey", "contentHash", "extractedAt"}
+ENVELOPE_KEY_FIELDS = {"naturalKey"}
+
+
+def key_field(description: str) -> list[str]:
+    """Partition-key field names from '"{tenantId}:{x}" (canonicalId = a, or b for ...)'."""
+    m = re.match(r'^"\{tenantId\}:\{(\w+)\}"', description.strip())
+    if not m:
+        raise ValueError(f"unrecognised Kafka key description: {description!r}")
+    name = m.group(1)
+    mapping = re.search(r"\(canonicalId = ([^)]+)\)", description)
+    if name == "canonicalId" and mapping:
+        return [part.strip().split()[0] for part in re.split(r",\s*or\s+|\s+or\s+", mapping.group(1))]
+    return [name]
+
+
+def collect() -> list[dict]:
+    resolver = Resolver(REPO)
+    events: dict[tuple[str, int], dict] = {}
+    for path in sorted(ASYNCAPI.glob("*.yaml")):
+        doc = resolver.load(path)
+        rule = (doc.get("info") or {}).get("x-event-id")
+        found = list((doc.get("components") or {}).get("messages", {}).values())
+        for channel in (doc.get("channels") or {}).values():
+            if isinstance(channel, dict):
+                found += list((channel.get("messages") or {}).values())
+        for raw in found:
+            msg = resolver.inline(path, raw)
+            if not isinstance(msg, dict) or "payload" not in msg:
+                continue
+            event_type, version = find_const(msg["payload"], "eventType"), find_const(msg["payload"], "version")
+            if event_type is None or version is None:
+                continue
+            key = (event_type, version)
+            if key in events and path.stem != event_type:
+                continue
+            description = (((msg.get("bindings") or {}).get("kafka") or {}).get("key") or {}).get("description", "")
+            fields = key_field(description)
+            props = set((msg["payload"].get("properties") or {}))
+            events[key] = {
+                "eventType": event_type,
+                "version": version,
+                "envelope": "SOURCE_INGESTION" if SOURCE_FIELDS <= props else "BASE",
+                "keyFields": fields,
+                "keyLocation": "ENVELOPE" if fields[0] in ENVELOPE_KEY_FIELDS else "PAYLOAD",
+                "eventId": {"namespace": rule["namespace"], "name": rule["name"]} if rule and path.stem == event_type else None,
+                "schema": f"{event_type}.v{version}.json",
+                "contract": path.relative_to(REPO).as_posix(),
+                "payload": msg["payload"],
+            }
+    return [events[k] for k in sorted(events)]
+
+
+def schema_json(event: dict) -> str:
+    return json.dumps(event["payload"], indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+def jstr(value) -> str:
+    return "null" if value is None else json.dumps(value)
+
+
+def java_catalog(events: list[dict]) -> str:
+    rows = []
+    for e in events:
+        rule = "null" if e["eventId"] is None else f"new EventIdRule({jstr(e['eventId']['namespace'])}, {jstr(e['eventId']['name'])})"
+        fields = ", ".join(jstr(f) for f in e["keyFields"])
+        rows.append(f"            new EventDefinition({jstr(e['eventType'])}, {e['version']}, Envelope.{e['envelope']},\n"
+                    f"                    List.of({fields}), KeyLocation.{e['keyLocation']}, {rule},\n"
+                    f"                    {jstr(e['schema'])}, {jstr(e['contract'])})")
+    joined = ",\n".join(rows)
+    return f"""// GENERATED by libs/tools/generate_event_types.py from contracts/asyncapi. Do not edit; regenerate.
+package {JAVA_PKG};
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/** Every event type and version defined in contracts/asyncapi (task 4.1). */
+public final class EventCatalog {{
+
+    /** Base envelope, or the source-ingestion envelope of the five legacy-integration topics. */
+    public enum Envelope {{ BASE, SOURCE_INGESTION }}
+
+    /** Where the partition-key field lives. */
+    public enum KeyLocation {{ ENVELOPE, PAYLOAD }}
+
+    /** UUIDv5 eventId rule (x-event-id): namespace and the name template over envelope and payload fields. */
+    public record EventIdRule(String namespace, String nameTemplate) {{
+    }}
+
+    /**
+     * One event type and version. {{@code keyFields}} lists the partition-key field and its alternatives in order
+     * (for example resourceId, then targetTenantId for an operator audit record).
+     */
+    public record EventDefinition(String eventType, int version, Envelope envelope, List<String> keyFields,
+            KeyLocation keyLocation, EventIdRule eventIdRule, String schemaResource, String contract) {{
+    }}
+
+    public static final List<EventDefinition> ALL = List.of(
+{joined});
+
+    private static final Map<String, EventDefinition> BY_KEY = ALL.stream()
+            .collect(Collectors.toUnmodifiableMap(d -> d.eventType() + "@" + d.version(), Function.identity()));
+
+    private EventCatalog() {{
+    }}
+
+    public static Optional<EventDefinition> find(String eventType, int version) {{
+        return Optional.ofNullable(BY_KEY.get(eventType + "@" + version));
+    }}
+
+    public static boolean isKnownType(String eventType) {{
+        return ALL.stream().anyMatch(d -> d.eventType().equals(eventType));
+    }}
+}}
+"""
+
+
+def py_catalog(events: list[dict]) -> str:
+    rows = []
+    for e in events:
+        rule = "None" if e["eventId"] is None else f"EventIdRule({e['eventId']['namespace']!r}, {e['eventId']['name']!r})"
+        rows.append(f"    EventDefinition({e['eventType']!r}, {e['version']}, {e['envelope']!r}, {tuple(e['keyFields'])!r}, "
+                    f"{e['keyLocation']!r},\n                    {rule}, {e['schema']!r}, {e['contract']!r}),")
+    joined = "\n".join(rows)
+    return f'''# GENERATED by libs/tools/generate_event_types.py from contracts/asyncapi. Do not edit; regenerate.
+"""Every event type and version defined in contracts/asyncapi (task 4.1)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class EventIdRule:
+    """UUIDv5 eventId rule (x-event-id): namespace and the name template over envelope and payload fields."""
+
+    namespace: str
+    name_template: str
+
+
+@dataclass(frozen=True)
+class EventDefinition:
+    """One event type and version. key_fields lists the partition-key field and its alternatives in order."""
+
+    event_type: str
+    version: int
+    envelope: str  # "BASE" or "SOURCE_INGESTION"
+    key_fields: tuple[str, ...]
+    key_location: str  # "ENVELOPE" or "PAYLOAD"
+    event_id_rule: EventIdRule | None
+    schema_resource: str
+    contract: str
+
+
+ALL: tuple[EventDefinition, ...] = (
+{joined}
+)
+
+_BY_KEY = {{(d.event_type, d.version): d for d in ALL}}
+
+
+def find(event_type: str, version: int) -> EventDefinition | None:
+    return _BY_KEY.get((event_type, version))
+
+
+def is_known_type(event_type: str) -> bool:
+    return any(d.event_type == event_type for d in ALL)
+'''
+
+
+def outputs(events: list[dict]) -> dict[Path, str]:
+    files: dict[Path, str] = {JAVA_CATALOG: java_catalog(events), PY_CATALOG: py_catalog(events)}
+    for e in events:
+        files[JAVA_SCHEMAS / e["schema"]] = schema_json(e)
+        files[PY_SCHEMAS / e["schema"]] = schema_json(e)
+    return files
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args(argv)
+    files = outputs(collect())
+    schema_dirs = {REPO / JAVA_SCHEMAS, REPO / PY_SCHEMAS}
+    expected = {REPO / p for p in files}
+    stale = []
+    for path, text in files.items():
+        target = REPO / path
+        current = target.read_bytes().replace(b"\r\n", b"\n").decode("utf-8") if target.is_file() else None
+        if current != text:
+            stale.append(f"{path.as_posix()}: {'missing' if current is None else 'content differs'}")
+            if not args.check:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(text.encode("utf-8"))
+    for d in schema_dirs:
+        for extra in sorted(p for p in d.glob("*.json") if p not in expected) if d.is_dir() else []:
+            stale.append(f"{extra.relative_to(REPO).as_posix()}: not generated (remove it)")
+            if not args.check:
+                extra.unlink()
+    if args.check:
+        for s in stale:
+            print(f"STALE {s}")
+        print(f"generate_event_types: {'FAILED' if stale else 'OK'} ({len(files)} files, {len(stale)} stale)")
+        if stale:
+            print("regenerate with: python libs/tools/generate_event_types.py")
+        return 1 if stale else 0
+    print(f"generate_event_types: wrote {len(stale)} of {len(files)} files")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
