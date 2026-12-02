@@ -34,9 +34,12 @@ inbox = [
 ]
 test = [
     "confluent-kafka==2.16.2",
+    # Task 4.6: property tests (Hypothesis and its one dependency, approved by the user on 2026-12-02).
+    "hypothesis==6.170.17",
     "psycopg==3.3.9",
     "psycopg-binary==3.3.9",
     "pytest==9.2.0",
+    "sortedcontainers==2.4.0",
     "testcontainers==4.15.0",
 ]
 

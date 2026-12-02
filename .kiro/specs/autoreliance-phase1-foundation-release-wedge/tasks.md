@@ -214,10 +214,11 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - Delivered 4.5b (Python): `libs/python/observability` (`autoreliance_observability`): `Telemetry` (OTLP gRPC, W3C, no global provider), `TracingMiddleware` (ASGI), `producer_span`, `consumer_span`, and `inbox_observer` (Kafka), `PlatformMetrics` (prometheus-client, the same series and label order as Java), `ConsumerLagMonitor` (`kafka` extra), `MetricsEndpoint` (`GET /metrics` on 9464), and `JsonFormatter`. `autoreliance_events.inbox` gained the optional `InboxObserver`. The three-transport trace test is Java (gRPC is Java only); Python covers HTTP and Kafka. Ledger: five new rows (OpenTelemetry proto and exporter dependencies, `googleapis-common-protos`); `grpcio-tools` and `opentelemetry-instrumentation-fastapi` moved to not used.
     - _Requirements: 19.1, 19.4, 19.5_
 
-  - [ ] 4.6 Write property test for idempotent consumption
+  - [x] 4.6 Write property test for idempotent consumption
     - **Property 24: Idempotent consumption produces no extra effect**
     - **Validates: Requirements 17.2**
     - Implement as a reusable harness over the consumer base (jqwik and Hypothesis).
+    - Delivered (decided by the user on 2026-12-02): the harness is `com.autoreliance.inbox.IdempotencyHarness` and `autoreliance_events.idempotency`. It hands deliveries to `InboxConsumer.process` in order, requires PROCESSED for the first delivery of an (eventId, tenantId) and DUPLICATE for every redelivery, and compares a caller-supplied snapshot (handler state, outbox, inbox rows) before and after each redelivery. Properties: `IdempotentConsumptionPropertyTest` (jqwik, 100 tries, `configuration` schema) and `test_idempotency_property.py` (Hypothesis, 100 examples, `release` schema), both on Testcontainers PostgreSQL with in-memory records (no broker): two seed tenants, eventIds sometimes shared across tenants, zero to three redeliveries, shuffled. Each also checks that the harness fails when a redelivery changes the snapshot. New ledger row: `sortedcontainers` 2.4.0 (Hypothesis dependency).
 
   - [ ] 4.7 Write property test for reordered delivery convergence
     - **Property 25: Reordered delivery converges to the same state**
