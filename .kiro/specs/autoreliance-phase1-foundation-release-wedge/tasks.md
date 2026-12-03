@@ -270,7 +270,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - Tests: unit tests per entity type, rejection, and ambiguity; an integration test checking the outbox row and the published payload contains no raw identifiers.
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9_
 
-  - [ ] 6.3 Write property test for stable entity resolution
+  - [x] 6.3 Write property test for stable entity resolution
     - **Property 1: Entity resolution is stable under repetition**
     - **Validates: Requirements 1.5**
 
