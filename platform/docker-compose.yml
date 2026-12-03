@@ -107,7 +107,8 @@ services:
     mem_limit: 1g
 
   redis:
-    profiles: [infra, all]
+    # Also in data-platform: the Celery worker and beat of data-readiness need the broker (task 6.1).
+    profiles: [infra, data-platform, all]
     # One local Redis (ADR-002): noeviction, logical DB 0 for the Celery broker and DB 1 for the gateway cache.
     image: redis:8.12.0@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed
     environment:
@@ -179,6 +180,7 @@ services:
       <<: *seed-tenants
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?}
+      SERVICE_AUTH_DIR: /vault/file
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
       PG_DATA_READINESS_PASSWORD: ${PG_DATA_READINESS_PASSWORD:?}
       PG_LEGACY_INTEGRATION_PASSWORD: ${PG_LEGACY_INTEGRATION_PASSWORD:?}
@@ -198,6 +200,10 @@ services:
       DATA_READINESS_SECRET_ACCESS_KEY: ${DATA_READINESS_SECRET_ACCESS_KEY:?}
     volumes:
       - ./vault/init.sh:/scripts/init.sh:ro
+      # Task 6.1: per-service Vault tokens for the services that read Vault (dev only). Mounted on /vault/file, a directory the
+      # image owns as the vault user (uid 100), so the new volume is writable without running the job as root; the
+      # file storage backend is not used in this one-shot container.
+      - vault-tokens:/vault/file
     depends_on:
       vault:
         condition: service_healthy
@@ -291,6 +297,11 @@ services:
     environment:
       # Task 1.7: data-readiness receives only the broker connection string, read from Vault (task 4.4).
       AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker
+      VAULT_ADDR: http://vault:8200
+      # Task 6.1: the per-service Vault token vault-init writes (read-only policy on this service's paths).
+      AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
+    volumes:
+      - vault-tokens:/vault-token:ro
     ports:
       - "127.0.0.1:8100:8000"
     healthcheck:
@@ -308,6 +319,69 @@ services:
         condition: service_completed_successfully
     mem_limit: 256m
 
+  # Task 6.1 (ADR-009): Celery worker replicas on the Redis_Broker, and exactly one beat process in its own service.
+  data-readiness-worker:
+    profiles: [data-platform, all]
+    image: autoreliance/data-readiness-worker:dev
+    build:
+      context: ..
+      dockerfile: platform/deployables/data-platform/Dockerfile.data-readiness
+    command: ["celery", "-A", "app.data_readiness.worker", "worker", "--loglevel=INFO"]
+    environment:
+      AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker
+      AUTORELIANCE_DB_RELAY_VAULT_PATH: kv/platform/postgres/data_readiness_relay
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      VAULT_ADDR: http://vault:8200
+      # Task 6.1: the per-service Vault token vault-init writes (read-only policy on this service's paths).
+      AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
+    volumes:
+      - vault-tokens:/vault-token:ro
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.data_readiness.worker inspect ping -d \"celery@$$HOSTNAME\" --timeout 5 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 30
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+    mem_limit: 512m
+  data-readiness-beat:
+    profiles: [data-platform, all]
+    image: autoreliance/data-readiness-beat:dev
+    build:
+      context: ..
+      dockerfile: platform/deployables/data-platform/Dockerfile.data-readiness
+    command: ["celery", "-A", "app.data_readiness.worker", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker
+      VAULT_ADDR: http://vault:8200
+      # Task 6.1: the per-service Vault token vault-init writes (read-only policy on this service's paths).
+      AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
+    volumes:
+      - vault-tokens:/vault-token:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0 if b'beat' in open('/proc/1/cmdline', 'rb').read() else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+    mem_limit: 256m
   legacy-integration:
     profiles: [data-platform, all]
     image: autoreliance/legacy-integration:dev
@@ -484,6 +558,7 @@ services:
 
 volumes:
   postgres-data:
+  vault-tokens:
   kafka-data:
   neo4j-data:
   redis-data:

@@ -10,9 +10,13 @@
 !services/data-readiness/alembic.ini
 !services/data-readiness/app/**
 !services/data-readiness/migrations/**
+# Task 6.1: the in-repository packages data-readiness installs first.
+!libs/python/events/pyproject.toml
+!libs/python/events/src/**
 !services/release-assurance/inference-sidecar/pyproject.toml
 !services/release-assurance/inference-sidecar/app/**
 !apps/web/.next/standalone/**
 !apps/web/.next/static/**
 **/__pycache__
+**/*.egg-info
 **/*.pyc

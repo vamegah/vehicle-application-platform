@@ -71,8 +71,23 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | alembic | 1.20.1 | APPROVED beyond the brief (ADR-003). Condition: Python runtime only (`data-readiness`, inference sidecar if it owns tables); Java services use Flyway. Verified on PyPI (requires Python 3.10 or later). Used by data-readiness (task 1.5); the inference sidecar owns no tables. |
 | setuptools | 84.2.1 | APPROVED by the user on 2026-11-27 (task 1.1). PEP 517 build backend of the Python services (`[build-system] requires` in each service `pyproject.toml`, `build-backend = "setuptools.build_meta"`). Latest on PyPI, read 2026-11-27 (released 2026-10-20; requires Python 3.10 or later). Includes `bdist_wheel`, so no `wheel` package is needed. |
 | pgvector | 0.5.1 | PyPI, 2026-11-26. The Python client for pgvector inside PostgreSQL (no separate vector database). Planned (task 12.1). Needed only if a Python component reads vectors; otherwise task 12.1 moves this row to the not-used section (the release schema itself is migrated by Flyway). |
-| celery | 5.7.0 | PyPI, 2026-11-26 (requires Python 3.10 or later). `data-readiness` only. Runs worker replicas and exactly one beat process (ADR-009). No `celery-redbeat` (not approved). Planned (task 6.1). |
-| redis | 8.2.0 | PyPI, 2026-11-26. Python Redis client. Planned (task 6.1). |
+| celery | 5.7.0 | PyPI, 2026-11-26 (requires Python 3.10 or later). `data-readiness` only. Runs worker replicas and exactly one beat process (ADR-009). No `celery-redbeat` (not approved). Used by `data-readiness` (task 6.1: worker and one beat process, no result backend); its dependencies are the rows below `redis`. |
+| redis | 8.2.0 | PyPI, 2026-11-26. Python Redis client. Used by `data-readiness` through Celery's Redis transport (task 6.1). |
+| amqp | 5.4.2 | Dependency of `kombu`. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| billiard | 4.3.2 | Celery's process pool. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| click | 8.5.1 | Celery command line. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| click-didyoumean | 0.3.1 | Celery command line. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| click-plugins | 1.1.1.2 | Celery command line. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| click-repl | 0.4.1 | Celery command line. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| kombu | 5.7.0 | Celery's messaging library; the Redis transport talks to the Redis_Broker. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| packaging | 26.3 | Required by `kombu`'s Redis transport (the `kombu[redis]` extra; found missing by the compose smoke test, the test environments had it through pytest). PyPI, latest resolved on 2026-12-02 for `celery[redis]` 5.7.0; part of the Celery set approved by the user on 2026-12-02 (task 6.1). |
+| prompt-toolkit | 3.0.53 | Dependency of `click-repl`. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| python-dateutil | 2.9.0.post0 | Celery schedules. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| six | 1.17.0 | Dependency of `python-dateutil`. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| tzdata | 2026.6 | Time-zone data for Celery and `kombu`. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| tzlocal | 5.4.5 | Local time zone for Celery beat. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| vine | 5.1.0 | Celery promises. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
+| wcwidth | 0.9.5 | Dependency of `prompt-toolkit`. PyPI, latest resolved on 2026-12-02 for `celery` 5.7.0 and `redis` 8.2.0 (`pip check` clean); approved by the user on 2026-12-02 (task 6.1). |
 | hvac | 2.4.0 | APPROVED beyond the brief (ADR-003). Vault client for Python services. Verified on PyPI (released 2025-10-30), still the latest on 2026-11-26 and on 2026-12-02. Used by `libs/python/tenancy` (task 4.4b: reads the public keys of the `transit/keys/internal-principal` ed25519 key). Requires `requests` (rows below). |
 | requests | 2.34.2 | PyPI, latest resolved on 2026-12-02. Dependency of `hvac`; approved by the user on 2026-12-02 (task 4.4b). |
 | urllib3 | 2.8.0 | PyPI, latest resolved on 2026-12-02. Dependency of `requests`; approved by the user on 2026-12-02 (task 4.4b). |
@@ -117,6 +132,17 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | typing-extensions | 4.16.0 | Pinned exactly as a dependency of referencing on Python below 3.13 (task 2.1, approved with jsonschema). PyPI, 2026-11-26. `pip freeze` of a clean virtual environment installed from `contracts/tests/requirements.txt` shows exactly these seven packages, and `pip check` reports no broken requirement. |
 
 The Python Kafka client is `confluent-kafka` (row above), decided by the user on 2026-12-02 for task 4.2.
+
+## In-repository Python packages (decided by the user on 2026-12-02, task 6.1)
+Built from this repository, not from PyPI. A service declares one with an exact pin (`name==0.1.0`); `scripts/build` installs the
+in-repository packages a module declares into its virtual environment first, and each service Dockerfile copies and installs them
+before the service, so pip finds the pin already satisfied. Their own third-party dependencies are pinned in their pyproject.toml.
+| Package | Version | Notes |
+|---|---|---|
+| autoreliance-events | 0.1.0 | `libs/python/events` (tasks 4.1 to 4.3). Used by `data-readiness` (task 6.1: the outbox relay). |
+| autoreliance-tenancy | 0.1.0 | `libs/python/tenancy` (task 4.4). Planned (task 6.11). |
+| autoreliance-observability | 0.1.0 | `libs/python/observability` (task 4.5). Planned (task 6.11). |
+| autoreliance-api | 0.1.0 | `libs/python/api` (task 4.8). Planned (task 6.11). |
 
 ## Node (web)
 Toolchain: Node 24.22.3 (Active LTS, 2025-10-28 to 2028-04-30; read from nodejs.org/dist/index.json and endoflife.date on 2026-11-26). Node 26.13.1 also became LTS on 2026-10-28 and is not selected. Every package below declares an engines range that includes Node 24.22.3 (checked with `npm view` on 2026-11-26). `npm install --package-lock-only` over the whole set below resolved with no peer conflict.

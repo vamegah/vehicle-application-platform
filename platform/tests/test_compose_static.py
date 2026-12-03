@@ -28,10 +28,13 @@ CORE = {"postgres", "kafka", "vault", "vault-init"}
 SUPPORTING = {"neo4j", "redis", "garage", "garage-bootstrap", "otel-collector", "prometheus", "grafana"}
 # Deployable services (task 1.6) -> profile; images are built locally from platform/deployables/.
 DEPLOYABLES = {
-    "data-readiness-api": "data-platform", "legacy-integration": "data-platform", "integration-config": "integration-config",
+    "data-readiness-api": "data-platform", "data-readiness-worker": "data-platform", "data-readiness-beat": "data-platform",
+    "legacy-integration": "data-platform", "integration-config": "integration-config",
     "release-assurance": "release-assurance", "release-assurance-sidecar": "release-assurance", "api-gateway": "api-gateway",
     "audit-sink": "audit-sink", "web": "web",
 }
+# Task 6.1: the Celery worker and beat also need their broker, the one local Redis.
+CELERY = {"data-readiness-worker", "data-readiness-beat"}
 LOCAL_IMAGE = re.compile(r"^autoreliance/[a-z0-9-]+:dev$")
 DOCKERFILES = sorted((PLATFORM / "deployables").rglob("Dockerfile*"))
 
@@ -109,14 +112,16 @@ class Services(unittest.TestCase):
         for name in CORE:
             with self.subTest(service=name):
                 self.assertNotIn("profiles:", self.svc[name])
-        for name in SUPPORTING:
+        for name in SUPPORTING - {"redis"}:
             with self.subTest(service=name):
                 self.assertIn("    profiles: [infra, all]\n", self.svc[name])
+        self.assertIn("    profiles: [infra, data-platform, all]\n", self.svc["redis"])
         for name, profile in DEPLOYABLES.items():
             with self.subTest(service=name):
                 self.assertIn(f"    profiles: [{profile}, all]\n", self.svc[name])
                 deps = set(re.findall(r"(?m)^      ([a-z0-9-]+):\n        condition:", self.svc[name]))
-                self.assertTrue(deps <= CORE, f"{name} depends on {deps - CORE}")
+                allowed = CORE | ({"redis"} if name in CELERY else set())
+                self.assertTrue(deps <= allowed, f"{name} depends on {deps - allowed}")
 
     def test_deployables_are_built_from_platform_deployables_with_a_local_tag(self):
         for name in DEPLOYABLES:
@@ -193,9 +198,27 @@ class Services(unittest.TestCase):
             with self.subTest(service=name):
                 broker = "AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker" in block
                 cache = "AUTORELIANCE_REDIS_CACHE_VAULT_PATH: kv/platform/redis/cache" in block
-                self.assertEqual(broker, name == "data-readiness-api")
+                self.assertEqual(broker, name in {"data-readiness-api"} | CELERY)
                 self.assertEqual(cache, name == "api-gateway")
                 self.assertNotRegex(block, r"rediss?://", "connection strings live in Vault only")
+
+    def test_beat_runs_in_exactly_one_service_and_never_inside_the_worker_or_api(self):
+        # ADR-009 (task 6.1): one beat process; worker replicas never embed beat; the API starts neither.
+        beat = [n for n, b in self.svc.items() if re.search(r'command:.*"beat"', b)]
+        self.assertEqual(beat, ["data-readiness-beat"])
+        worker = self.svc["data-readiness-worker"]
+        self.assertRegex(worker, r'command: \["celery", "-A", "app.data_readiness.worker", "worker"')
+        self.assertNotRegex(worker, r'"-B"|"--beat"|"beat"')
+        self.assertNotIn("command:", self.svc["data-readiness-api"])
+        self.assertNotRegex(self.svc["data-readiness-beat"], r'"worker"')
+
+    def test_data_readiness_reads_vault_with_its_own_token_file(self):
+        for name in {"data-readiness-api"} | CELERY:
+            with self.subTest(service=name):
+                self.assertIn("AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness", self.svc[name])
+                self.assertIn("- vault-tokens:/vault-token:ro", self.svc[name])
+        self.assertIn("- vault-tokens:/vault/file", self.svc["vault-init"])
+        self.assertIn("SERVICE_AUTH_DIR: /vault/file", self.svc["vault-init"])
 
     def test_vault_redacts_dev_credentials_from_its_log(self):
         self.assertIn("Root Token:", self.svc["vault"])
