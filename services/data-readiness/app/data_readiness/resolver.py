@@ -14,7 +14,7 @@ is ambiguous: it is stored in identity_resolution_issue and no event is written 
 malformed identifier or attribute is rejected the same way, with a reason code naming the field and never its value
 (Req 1.7). A new entity is version 1 ("created"); changed attributes increase the version ("updated"); an identical
 resubmission changes nothing and writes no event. The vehicle.identity.resolved event is written through the outbox
-in the caller's transaction (Req 1.6). The resolver is a library; it has no endpoint.
+in the caller's transaction (Req 1.6), built by identity_events.to_event. The resolver is a library; it has no endpoint.
 """
 from __future__ import annotations
 import dataclasses
@@ -28,11 +28,11 @@ from typing import Callable, Union
 import psycopg
 from psycopg.types.json import Jsonb
 from autoreliance_events import canonical_json, outbox
+from . import identity_events
 from .identity_keys import IdentityKeys
 SCHEMA = "data_readiness"
-EVENT_TYPE = "vehicle.identity.resolved"
+EVENT_TYPE = identity_events.EVENT_TYPE
 CANONICAL_ID_NAMESPACE = uuid.UUID("3c1f6a52-8d4e-4b7a-9f20-6e5d4c3b2a19")
-IDENTITY_EVENT_NAMESPACE = uuid.UUID("b7e2d9c4-1a5f-4e83-a6d0-2f9c8b7e6d51")
 VIN = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")  # ISO 3779: 17 characters, no I, O, or Q (check digit not enforced)
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 IDENTIFIER_MAX = 64
@@ -205,8 +205,6 @@ def entity_type_of(record: SourceRecord) -> str:
 # ------------------------------------------------------------------------------------------------ resolver
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
-def _timestamp(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 class EntityResolver:
     def __init__(self, keys: IdentityKeys, clock: Callable[[], datetime] = _utc_now):
         self._keys, self._clock = keys, clock
@@ -304,23 +302,16 @@ class EntityResolver:
         return columns
     def _event(self, tenant: str, entity_type: str, canonical_id: str, version: int, change: str, columns: dict) -> dict:
         if entity_type == VEHICLE:
-            attributes = {"modelYear": columns["model_year"], "trim": columns["trim"], "plant": columns["plant"],
-                          "buildDate": columns["build_date"].isoformat()}
+            attributes = identity_events.VehicleAttributes(columns["model_year"], columns["trim"], columns["plant"], columns["build_date"])
         elif entity_type == COMPONENT:
-            attributes = {"partNumber": columns["part_number"], "supplierBatch": columns["supplier_batch"]}
+            attributes = identity_events.ComponentInstanceAttributes(columns["part_number"], columns["supplier_batch"])
         elif entity_type == SOFTWARE:
-            attributes = {"ecu": columns["ecu"], "firmwareVersion": columns["firmware_version"],
-                          "calibrationId": columns["calibration_id"]}
+            attributes = identity_events.SoftwareArtifactAttributes(columns["ecu"], columns["firmware_version"], columns["calibration_id"])
         else:
-            attributes = {"vehicleCanonicalId": columns["vehicle_id"], "softwareArtifactCanonicalIds": list(columns["firmware_set"]),
-                          "region": columns["region"]}
-        now = _timestamp(self._clock())
-        return {
-            "eventId": str(uuid.uuid5(IDENTITY_EVENT_NAMESPACE, f"{tenant}|{canonical_id}|{version}")),
-            "eventType": EVENT_TYPE, "version": 1, "tenantId": tenant, "occurredAt": now,
-            "payload": {"canonicalId": canonical_id, "entityType": entity_type, "entityVersion": version, "change": change,
-                        "resolvedAt": now, "attributes": attributes},
-        }
+            attributes = identity_events.ConfigurationSnapshotAttributes(str(columns["vehicle_id"]), tuple(columns["firmware_set"]),
+                                                                         columns["region"])
+        entity = identity_events.CanonicalEntity(canonical_id, tenant, entity_type, version, attributes)
+        return identity_events.to_event(entity, change, self._clock())
     @staticmethod
     def _issue(conn, tenant, source_system, entity_type, status, reason, hashes, candidates, dependencies=()) -> Resolution:
         issue_id = str(uuid.uuid4())
