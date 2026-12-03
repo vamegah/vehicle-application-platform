@@ -18,7 +18,7 @@ from app.data_readiness.celery_app import BEAT_SCHEDULE, OUTBOX_RELAY_TASK, crea
 
 SERVICE = Path(__file__).resolve().parents[1]
 REPO = SERVICE.parents[1]
-BROKER = "redis://default:fictional@redis:6379/0"
+BROKER = "redis://redis:6379/0"  # no credential: committed files never hold one (task 1.7 scan)
 
 
 class FakeKv:
