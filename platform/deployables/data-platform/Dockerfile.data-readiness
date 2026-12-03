@@ -1,14 +1,20 @@
-# Deployable data-platform, data-readiness workloads (API now; consumer, worker, and beat from tasks 6.1 and 6.12) (task 1.6). Build context: the repository root (platform/docker-compose.yml sets it).
-# Installs the component from its pyproject.toml (exact pins from DEPENDENCIES.lock.md); no source build tooling
-# remains in the image. Base image pinned by tag and digest in DEPENDENCIES.lock.md.
+# Deployable data-platform, data-readiness workloads: the API, the Celery worker, and the one Celery beat process share
+# this image and differ only in their command (task 6.1; the consumer joins with task 6.12). Build context: the
+# repository root (platform/docker-compose.yml sets it). Installs the in-repository packages the service declares first
+# (DEPENDENCIES.lock.md "In-repository Python packages"), then the service from its pyproject.toml (exact pins); no
+# source build tooling remains in the image. Base image pinned by tag and digest in DEPENDENCIES.lock.md.
 FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+WORKDIR /src/libs/events
+COPY libs/python/events/pyproject.toml ./
+COPY libs/python/events/src ./src
+RUN pip install --no-compile . && rm -rf build src/*.egg-info
 WORKDIR /app
 COPY services/data-readiness/pyproject.toml services/data-readiness/alembic.ini ./
 COPY services/data-readiness/app ./app
 COPY services/data-readiness/migrations ./migrations
-RUN pip install --no-compile . && rm -rf build *.egg-info
+RUN pip install --no-compile . && rm -rf build *.egg-info /src
 USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "app.data_readiness.main:app", "--host", "0.0.0.0", "--port", "8000"]

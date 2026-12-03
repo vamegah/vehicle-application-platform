@@ -32,7 +32,7 @@ INFRA = {"postgres", "kafka", "neo4j", "redis", "garage", "vault", "otel-collect
 CORE = {"postgres", "kafka", "vault", "vault-init"}
 # Deployables (task 1.6, ADR-005): profile -> services, and each service's contracted routes on its host port.
 DEPLOYABLE_GROUPS = {
-    "data-platform": ["data-readiness-api", "legacy-integration"],
+    "data-platform": ["data-readiness-api", "data-readiness-worker", "data-readiness-beat", "legacy-integration"],
     "integration-config": ["integration-config"],
     "release-assurance": ["release-assurance", "release-assurance-sidecar"],
     "api-gateway": ["api-gateway"],
@@ -219,6 +219,18 @@ class ComposeSmoke(unittest.TestCase):
         self.assertEqual(data["kid"], "k1")
         self.assertEqual(len(base64.b64decode(data["key"], validate=True)), 32)
 
+    def test_05b_data_readiness_token_reads_only_its_own_paths(self):
+        # Task 6.1: the per-service token from vault-init reads the broker and its database credentials, not the cache.
+        token = compose("exec", "-T", "data-readiness-worker", "cat", "/vault-token/data-readiness").stdout.strip()
+        self.assertTrue(token)
+        for path in ("kv/data/platform/redis/broker", "kv/data/platform/postgres/data_readiness",
+                     "kv/data/platform/postgres/data_readiness_relay"):
+            with self.subTest(path=path):
+                self.assertEqual(vault_get(path, token)[0], 200)
+        for path in ("kv/data/platform/redis/cache", "kv/data/platform/postgres/release", "transit/keys/internal-principal"):
+            with self.subTest(path=path):
+                self.assertEqual(vault_get(path, token)[0], 403)
+
     def test_05_storage_settings_and_per_tenant_credentials(self):
         token = self.env["VAULT_DEV_ROOT_TOKEN"]
         settings = vault_get("kv/data/platform/storage/settings", token)[1]["data"]["data"]
@@ -369,7 +381,9 @@ class ComposeSmoke(unittest.TestCase):
         for profile, services in DEPLOYABLE_GROUPS.items():
             with self.subTest(profile=profile):
                 proc = compose("config", "--services", env={"COMPOSE_PROFILES": profile})
-                self.assertEqual(set(proc.stdout.split()), CORE | set(services))
+                # Task 6.1: data-platform also starts the one local Redis, the broker of the Celery worker and beat.
+                expected = CORE | set(services) | ({"redis"} if profile == "data-platform" else set())
+                self.assertEqual(set(proc.stdout.split()), expected)
 
     def test_20_each_deployable_stays_healthy_while_the_others_are_stopped(self):
         try:
@@ -388,7 +402,7 @@ class ComposeSmoke(unittest.TestCase):
                     others = {s for s in DEPLOYABLE_SERVICES - set(services) if states[s].get("State") == "running"}
                     self.assertEqual(others, set(), "other deployables must be stopped")
                     for service in services:
-                        for port, path in ROUTES[service]:
+                        for port, path in ROUTES.get(service, []):
                             self.assertEqual(http_status(f"http://127.0.0.1:{port}{path}"), 200, path)
                     compose("stop", *services)
         finally:

@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,14 @@ PYTHON_MODULES = (
     "services/release-assurance/inference-sidecar",
 )
 WEB_MODULES = ("apps/web",)
+# In-repository Python packages (DEPENDENCIES.lock.md, task 6.1): a module that declares one (name==0.1.0) gets it
+# installed from this path, editable, before its own install, so pip finds the pin satisfied without an index.
+LOCAL_PYTHON_PACKAGES = {
+    "autoreliance-events": "libs/python/events",
+    "autoreliance-tenancy": "libs/python/tenancy",
+    "autoreliance-observability": "libs/python/observability",
+    "autoreliance-api": "libs/python/api",
+}
 GROUPS = ("java", "python", "web")
 
 
@@ -148,6 +157,17 @@ def venv_python(venv: Path) -> Path:
     return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def local_python_packages(module: Path) -> list[str]:
+    """Paths of the in-repository packages the module's pyproject.toml declares (any group), in a stable order."""
+    data = tomllib.loads((module / "pyproject.toml").read_text(encoding="utf-8"))
+    project = data.get("project", {})
+    reqs = list(project.get("dependencies", []))
+    for group in project.get("optional-dependencies", {}).values():
+        reqs += group
+    names = {r.split("==", 1)[0].strip().lower() for r in reqs if isinstance(r, str)}
+    return [path for name, path in LOCAL_PYTHON_PACKAGES.items() if name in names]
+
+
 def build_python(args, tool: dict[str, str]) -> None:
     python = args.python or os.environ.get("AR_PYTHON312") or sys.executable
     check_python(python, tool)
@@ -162,6 +182,8 @@ def build_python(args, tool: dict[str, str]) -> None:
                 shutil.rmtree(venv)
         if not vpy.exists():
             run([python, "-m", "venv", str(venv)], module)
+        for local in local_python_packages(module):
+            run([str(vpy), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", str(ROOT / local)], module)
         run([str(vpy), "-m", "pip", "install", "--disable-pip-version-check", "-q", "-e", ".[test]"], module)
         run([str(vpy), "-m", "pytest", "-q"], module)
 

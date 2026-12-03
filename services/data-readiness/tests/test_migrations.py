@@ -25,6 +25,11 @@ LOGIN_ROLES = ("data_readiness", "legacy_integration", "integration", "configura
                "data_readiness_relay", "legacy_integration_relay", "integration_relay", "configuration_relay", "release_relay")
 SCHEMA = "data_readiness"
 BASELINE_TABLES = {"outbox", "inbox_event"}
+# Task 6.1: the domain tables of design "Data Models".
+DOMAIN_TABLES = {"canonical_vehicle", "canonical_component_instance", "canonical_software_artifact", "canonical_configuration_snapshot",
+                 "raw_record", "normalized_record", "dead_letter_ingestion", "document_extraction", "source_record_state"}
+ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES
+TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 
 def compose_postgres_image() -> str:
@@ -94,8 +99,8 @@ def test_alembic_applies_the_baseline_to_an_empty_database(migrated):
         tables = {r[0] for r in conn.execute(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = %s AND c.relkind = 'r'", (SCHEMA,))}
-        assert tables == BASELINE_TABLES | {"alembic_version"}
-        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0003_inbox_key"
+        assert tables == ALL_TABLES | {"alembic_version"}
+        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0004_domain_tables"
 
 
 def test_version_table_is_only_in_the_context_schema(migrated):
@@ -107,7 +112,7 @@ def test_version_table_is_only_in_the_context_schema(migrated):
 
 def test_baseline_tables_have_forced_rls_and_are_owned_by_the_role(migrated):
     with connect(migrated, SCHEMA) as conn:
-        for table in sorted(BASELINE_TABLES):
+        for table in sorted(ALL_TABLES):
             row = conn.execute(
                 "SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner), "
                 "(SELECT count(*) FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname "
@@ -176,3 +181,98 @@ def test_a_url_with_credentials_is_refused(migrated, monkeypatch):
     monkeypatch.setenv("DATA_READINESS_DB_PASSWORD", migrated["credentials"]["legacy_integration"])
     with pytest.raises(RuntimeError, match="must not carry credentials"):
         command.upgrade(Config(str(SERVICE / "alembic.ini")), "head")
+
+
+# ---------------------------------------------------------------------- task 6.1: row-level security per table
+
+H = "a" * 64
+
+
+def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
+    """One fictional row per table for the tenant, in foreign-key order: (table, INSERT, params)."""
+    import json
+    import uuid
+
+    vehicle, raw = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def h(seed: str) -> str:
+        import hashlib
+        return hashlib.sha256(f"{tenant}|{seed}|{uuid.uuid4()}".encode()).hexdigest()
+
+    s = SCHEMA
+    return [
+        ("canonical_vehicle", f"INSERT INTO {s}.canonical_vehicle (canonical_id, tenant_id, source_identifier_hash, vin_hash, model_year, trim) "
+                              "VALUES (%s, %s, %s, %s, 2027, 'FICTIONAL-TRIM')", (vehicle, tenant, h("v"), h("vin"))),
+        ("canonical_component_instance", f"INSERT INTO {s}.canonical_component_instance (canonical_id, tenant_id, source_identifier_hash, "
+                                         "part_number, supplier_batch) VALUES (%s, %s, %s, 'FICTIONAL-PN', 'FICTIONAL-BATCH')",
+         (str(uuid.uuid4()), tenant, h("c"))),
+        ("canonical_software_artifact", f"INSERT INTO {s}.canonical_software_artifact (canonical_id, tenant_id, source_identifier_hash, ecu, "
+                                        "firmware_version, calibration_id) VALUES (%s, %s, %s, 'FICTIONAL-ECU', '1.0.0', 'CAL-1')",
+         (str(uuid.uuid4()), tenant, h("s"))),
+        ("canonical_configuration_snapshot", f"INSERT INTO {s}.canonical_configuration_snapshot (canonical_id, tenant_id, source_identifier_hash, "
+                                             "vehicle_id, ecu_set, firmware_set, region) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, 'FICTIONAL-EU')",
+         (str(uuid.uuid4()), tenant, h("cs"), vehicle, json.dumps(["ECU-1"]), json.dumps(["1.0.0"]))),
+        ("raw_record", f"INSERT INTO {s}.raw_record (id, tenant_id, source_system, payload_bytes) VALUES (%s, %s, 'FICTIONAL-ERP', %s)",
+         (raw, tenant, b'{"fictional": true}')),
+        ("normalized_record", f"INSERT INTO {s}.normalized_record (id, tenant_id, raw_record_id, source_system, entity_type, natural_key_hash) "
+                              "VALUES (%s, %s, %s, 'FICTIONAL-ERP', 'vehicle', %s)", (str(uuid.uuid4()), tenant, raw, h("nk"))),
+        ("dead_letter_ingestion", f"INSERT INTO {s}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors) "
+                                  "VALUES (%s, %s, 'FICTIONAL-ERP', %s, '[\"fictional error\"]'::jsonb)", (str(uuid.uuid4()), tenant, b"bad")),
+        ("document_extraction", f"INSERT INTO {s}.document_extraction (id, tenant_id, canonical_document_id, object_store_uri, content_sha256, "
+                                "extracted_text, text_sha256, source_event_id) VALUES (%s, %s, %s, %s, %s, 'fictional text', %s, %s)",
+         (str(uuid.uuid4()), tenant, str(uuid.uuid4()), f"s3://autoreliance-raw-dev/{tenant}/raw/fictional.pdf", h("pdf"), h("txt"),
+          str(uuid.uuid4()))),
+        ("source_record_state", f"INSERT INTO {s}.source_record_state (tenant_id, topic, natural_key, source_record_version, extracted_at, "
+                                "content_hash) VALUES (%s, 'erp.masterdata.changed', %s, 3, now(), %s)", (tenant, f"SAP-ERP-01|part|{uuid.uuid4()}", h("ch"))),
+        ("outbox", f"INSERT INTO {s}.outbox (id, tenant_id, aggregate_id, event_type, topic, partition_key, payload) "
+                   "VALUES (%s, %s, 'x', 'vehicle.identity.resolved', 'vehicle.identity.resolved', 'k', '{}')", (str(uuid.uuid4()), tenant)),
+        ("inbox_event", f"INSERT INTO {s}.inbox_event (event_id, tenant_id, consumer_group) VALUES (%s, %s, 'data-readiness-document')",
+         (str(uuid.uuid4()), tenant)),
+    ]
+
+
+def in_tenant(db, tenant):
+    conn = psycopg.connect(host=db["host"], port=db["port"], dbname="autoreliance", user=SCHEMA, password=db["credentials"][SCHEMA])
+    conn.execute("SELECT set_config('app.tenant_id', %s, false)", (tenant,))
+    return conn
+
+
+def test_every_domain_table_is_tenant_isolated(migrated):
+    rows = {t: sample_rows(t) for t in (TENANT_A, TENANT_B)}
+    for tenant in (TENANT_A, TENANT_B):
+        with in_tenant(migrated, tenant) as conn:
+            for _table, sql, params in rows[tenant]:
+                conn.execute(sql, params)
+            conn.commit()
+    assert {t for t, _, _ in rows[TENANT_A]} == ALL_TABLES
+    for table in sorted(ALL_TABLES):
+        with in_tenant(migrated, TENANT_A) as conn:
+            seen = {str(r[0]) for r in conn.execute(f"SELECT DISTINCT tenant_id FROM {SCHEMA}.{table}")}
+            assert seen == {TENANT_A}, (table, seen)
+            assert scalar(conn, f"SELECT count(*) FROM {SCHEMA}.{table} WHERE tenant_id = '{TENANT_B}'") == 0, table
+        with connect(migrated, SCHEMA) as conn:
+            assert scalar(conn, f"SELECT count(*) FROM {SCHEMA}.{table}") == 0, f"{table}: no tenant returns nothing"
+    # Tenant A cannot write a row of tenant B into any table.
+    for table, sql, params in rows[TENANT_B]:
+        if table in {"canonical_configuration_snapshot", "normalized_record"}:
+            continue  # their parent rows are tenant B's, which tenant A cannot see; covered by the parent tables
+        with in_tenant(migrated, TENANT_A) as conn:
+            import uuid
+            fresh = tuple(str(uuid.uuid4()) if i == 0 and table not in {"source_record_state"} else p for i, p in enumerate(params))
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(sql, fresh)
+
+
+def test_document_extraction_holds_text_or_a_text_uri_and_no_pdf_bytes(migrated):
+    with connect(migrated, SCHEMA) as conn:
+        cols = {r[0]: r[1] for r in conn.execute(
+            "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = %s AND table_name = 'document_extraction'",
+            (SCHEMA,))}
+    assert "bytea" not in cols.values(), "no PDF bytes in PostgreSQL (ADR-012)"
+    assert {"extracted_text", "text_uri", "text_sha256", "object_store_uri", "content_sha256"} <= set(cols)
+    import uuid
+    with in_tenant(migrated, TENANT_A) as conn:
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("INSERT INTO data_readiness.document_extraction (id, tenant_id, canonical_document_id, object_store_uri, "
+                         "content_sha256, text_sha256, source_event_id) VALUES (%s, %s, %s, 's3://x', %s, %s, %s)",
+                         (str(uuid.uuid4()), TENANT_A, str(uuid.uuid4()), H, H, str(uuid.uuid4())))
