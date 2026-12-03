@@ -25,6 +25,7 @@ dependencies = [
     "click-plugins==1.1.1.2",
     "click-repl==0.4.1",
     "kombu==5.7.0",
+    "packaging==26.3",
     "prompt-toolkit==3.0.53",
     "python-dateutil==2.9.0.post0",
     "redis==8.2.0",
