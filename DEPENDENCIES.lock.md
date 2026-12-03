@@ -183,12 +183,12 @@ Toolchain: Node 24.22.3 (Active LTS, 2025-10-28 to 2028-04-30; read from nodejs.
 
 Every image in `platform/docker-compose.yml` equals its row above, tag and digest (checked by `platform/tests/test_compose_static.py` and, for Garage, Kafka, and Neo4j, by `scripts/check-dependency-pins`). Change an image only with a new dated decision and a ledger update.
 
-## MCP servers (`.kiro/settings/mcp.json`, not edited by the spec work)
+## MCP servers (`.kiro/settings/mcp.json`, local configuration, not committed)
 | Server | Pin status | Notes |
 |---|---|---|
 | context7 | PINNED | `@upstash/context7-mcp@4.8.0` is pinned in `args`. |
 | postgres-schema | PINNED | `@bytebase/dbhub@0.6.2` is pinned in `args`. |
-| neo4j-schema (neo4j-mcp) | UNPINNED - known gap | Started from a locally installed `neo4j-mcp` binary. The version v1.6.1 appears only in the `description` text and is not enforced. Record the installed version outside `mcp.json` or pin the install. |
+| neo4j-schema (neo4j-mcp) | PINNED | v1.6.1, the official `neo4j/mcp` release asset `neo4j-mcp_Windows_x86_64.zip`, SHA-256 `478318a187305fe69a136d4393dcecf90d899206485fd5cc46e50a69f19ca3e3` (the digest GitHub publishes for the asset). Pinned by the user at checkpoint 5 (2026-12-02): `scripts/install-neo4j-mcp.ps1` downloads it, verifies the checksum, and extracts it to `%LOCALAPPDATA%\Programs\neo4j-mcp\1.6.1\`; the installed binary reports `neo4j-mcp version: v1.6.1`. The `command` of `neo4j-schema` in `mcp.json` must name that versioned path (a local edit by the user; agents cannot write `.kiro/settings/`). v2.1.2 (2026-11-23) exists and is not adopted: a major-version change is a separate decision. |
 
 ## Not used in Phase 1 (do not add to a manifest)
 | Item | Reason |
