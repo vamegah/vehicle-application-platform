@@ -274,7 +274,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Property 1: Entity resolution is stable under repetition**
     - **Validates: Requirements 1.5**
 
-  - [ ] 6.4 Write property test for identity event round trip
+  - [x] 6.4 Write property test for identity event round trip
     - **Property 2: Identity event round-trip**
     - **Validates: Requirements 1.10**
 
