@@ -16,7 +16,7 @@
 #     for every seed tenant because Garage cannot scope keys by prefix: the named dev limitation, ADR-020)
 #   - kv/tenants/<tenantId>/storage/layout = shared (no dedicated bucket in compose)
 #   - per-service read-only policies and tokens (task 6.1): data-readiness reads the broker connection string and its
-#     two PostgreSQL credentials; the token goes to $SERVICE_TOKEN_DIR/<service> on a shared volume, never to the log
+#     two PostgreSQL credentials; the token goes to $SERVICE_AUTH_DIR/<service> on a shared volume, never to the log
 set -eu
 
 : "${VAULT_ADDR:?}" "${VAULT_TOKEN:?}" "${SEED_TENANT_IDS:?}" "${REDIS_PASSWORD:?}"
@@ -91,16 +91,16 @@ for tenant in $SEED_TENANT_IDS; do
   ensure_kv "tenants/$tenant/storage/layout" storage.layout="shared"
 done
 
-if [ -n "${SERVICE_TOKEN_DIR:-}" ] && [ -d "$SERVICE_TOKEN_DIR" ]; then
+if [ -n "${SERVICE_AUTH_DIR:-}" ] && [ -d "$SERVICE_AUTH_DIR" ]; then
   vault policy write data-readiness - >/dev/null <<'EOF'
 path "kv/data/platform/redis/broker" { capabilities = ["read"] }
 path "kv/data/platform/postgres/data_readiness" { capabilities = ["read"] }
 path "kv/data/platform/postgres/data_readiness_relay" { capabilities = ["read"] }
 EOF
   umask 022
-  vault token create -orphan -policy=data-readiness -period=768h -display-name=data-readiness -field=token > "$SERVICE_TOKEN_DIR/data-readiness.tmp"
-  chmod 0444 "$SERVICE_TOKEN_DIR/data-readiness.tmp"
-  mv -f "$SERVICE_TOKEN_DIR/data-readiness.tmp" "$SERVICE_TOKEN_DIR/data-readiness"
+  vault token create -orphan -policy=data-readiness -period=768h -display-name=data-readiness -field=token > "$SERVICE_AUTH_DIR/data-readiness.tmp"
+  chmod 0444 "$SERVICE_AUTH_DIR/data-readiness.tmp"
+  mv -f "$SERVICE_AUTH_DIR/data-readiness.tmp" "$SERVICE_AUTH_DIR/data-readiness"
   log "wrote the data-readiness Vault token (policy data-readiness)"
 fi
 log "done"
