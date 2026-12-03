@@ -217,7 +217,8 @@ class Services(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertIn("AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness", self.svc[name])
                 self.assertIn("- vault-tokens:/vault-token:ro", self.svc[name])
-        self.assertIn("- vault-tokens:/vault-tokens", self.svc["vault-init"])
+        self.assertIn("- vault-tokens:/vault/file", self.svc["vault-init"])
+        self.assertIn("SERVICE_TOKEN_DIR: /vault/file", self.svc["vault-init"])
 
     def test_vault_redacts_dev_credentials_from_its_log(self):
         self.assertIn("Root Token:", self.svc["vault"])

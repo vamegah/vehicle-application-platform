@@ -180,6 +180,7 @@ services:
       <<: *seed-tenants
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?}
+      SERVICE_TOKEN_DIR: /vault/file
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
       PG_DATA_READINESS_PASSWORD: ${PG_DATA_READINESS_PASSWORD:?}
       PG_LEGACY_INTEGRATION_PASSWORD: ${PG_LEGACY_INTEGRATION_PASSWORD:?}
@@ -199,8 +200,10 @@ services:
       DATA_READINESS_SECRET_ACCESS_KEY: ${DATA_READINESS_SECRET_ACCESS_KEY:?}
     volumes:
       - ./vault/init.sh:/scripts/init.sh:ro
-      # Task 6.1: per-service Vault tokens for the services that read Vault (git-ignored, dev only).
-      - vault-tokens:/vault-tokens
+      # Task 6.1: per-service Vault tokens for the services that read Vault (dev only). Mounted on /vault/file, a directory the
+      # image owns as the vault user (uid 100), so the new volume is writable without running the job as root; the
+      # file storage backend is not used in this one-shot container.
+      - vault-tokens:/vault/file
     depends_on:
       vault:
         condition: service_healthy
