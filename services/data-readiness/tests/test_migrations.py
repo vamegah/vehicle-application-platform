@@ -28,7 +28,10 @@ BASELINE_TABLES = {"outbox", "inbox_event"}
 # Task 6.1: the domain tables of design "Data Models".
 DOMAIN_TABLES = {"canonical_vehicle", "canonical_component_instance", "canonical_software_artifact", "canonical_configuration_snapshot",
                  "raw_record", "normalized_record", "dead_letter_ingestion", "document_extraction", "source_record_state"}
-ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES
+# Task 6.2: the Entity_Resolver tables.
+IDENTITY_TABLES = {"identity_alias", "identity_resolution_issue"}
+ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES
+HEAD = "0005_identity_resolution"
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 
@@ -100,7 +103,7 @@ def test_alembic_applies_the_baseline_to_an_empty_database(migrated):
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = %s AND c.relkind = 'r'", (SCHEMA,))}
         assert tables == ALL_TABLES | {"alembic_version"}
-        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == "0004_domain_tables"
+        assert scalar(conn, f"SELECT version_num FROM {SCHEMA}.alembic_version") == HEAD
 
 
 def test_version_table_is_only_in_the_context_schema(migrated):
@@ -228,6 +231,10 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
                    "VALUES (%s, %s, 'x', 'vehicle.identity.resolved', 'vehicle.identity.resolved', 'k', '{}')", (str(uuid.uuid4()), tenant)),
         ("inbox_event", f"INSERT INTO {s}.inbox_event (event_id, tenant_id, consumer_group) VALUES (%s, %s, 'data-readiness-document')",
          (str(uuid.uuid4()), tenant)),
+        ("identity_alias", f"INSERT INTO {s}.identity_alias (canonical_id, tenant_id, entity_type, identifier_hash) VALUES (%s, %s, 'vehicle', %s)",
+         (vehicle, tenant, h("alias"))),
+        ("identity_resolution_issue", f"INSERT INTO {s}.identity_resolution_issue (id, tenant_id, entity_type, status, reason, source_system) "
+                                      "VALUES (%s, %s, 'vehicle', 'rejected', 'missing-identifier:vin', 'FICTIONAL-ERP')", (str(uuid.uuid4()), tenant)),
     ]
 
 

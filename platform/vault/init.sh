@@ -15,8 +15,11 @@
 #   - kv/tenants/<tenantId>/storage/legacy-integration and .../data-readiness (the two Garage keys, identical
 #     for every seed tenant because Garage cannot scope keys by prefix: the named dev limitation, ADR-020)
 #   - kv/tenants/<tenantId>/storage/layout = shared (no dedicated bucket in compose)
-#   - per-service read-only policies and tokens (task 6.1): data-readiness reads the broker connection string and its
-#     two PostgreSQL credentials; the token goes to $SERVICE_AUTH_DIR/<service> on a shared volume, never to the log
+#   - kv/tenants/<tenantId>/identity/hmac (key: a random 32-byte HMAC-SHA256 key of the Entity_Resolver, task 6.2;
+#     generated here once per tenant and never printed)
+#   - per-service read-only policies and tokens (task 6.1): data-readiness reads the broker connection string, its
+#     two PostgreSQL credentials, and every tenant's identity key (task 6.2); the token goes to
+#     $SERVICE_AUTH_DIR/<service> on a shared volume, never to the log
 set -eu
 
 : "${VAULT_ADDR:?}" "${VAULT_TOKEN:?}" "${SEED_TENANT_IDS:?}" "${REDIS_PASSWORD:?}"
@@ -89,6 +92,11 @@ for tenant in $SEED_TENANT_IDS; do
   ensure_kv "tenants/$tenant/storage/data-readiness" \
     accessKeyId="$DATA_READINESS_ACCESS_KEY_ID" secretAccessKey="$DATA_READINESS_SECRET_ACCESS_KEY"
   ensure_kv "tenants/$tenant/storage/layout" storage.layout="shared"
+  if ! vault kv get -mount=kv "tenants/$tenant/identity/hmac" >/dev/null 2>&1; then
+    identity_key=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
+    ensure_kv "tenants/$tenant/identity/hmac" key="$identity_key"
+    unset identity_key
+  fi
 done
 
 if [ -n "${SERVICE_AUTH_DIR:-}" ] && [ -d "$SERVICE_AUTH_DIR" ]; then
@@ -96,6 +104,7 @@ if [ -n "${SERVICE_AUTH_DIR:-}" ] && [ -d "$SERVICE_AUTH_DIR" ]; then
 path "kv/data/platform/redis/broker" { capabilities = ["read"] }
 path "kv/data/platform/postgres/data_readiness" { capabilities = ["read"] }
 path "kv/data/platform/postgres/data_readiness_relay" { capabilities = ["read"] }
+path "kv/data/tenants/+/identity/hmac" { capabilities = ["read"] }
 EOF
   umask 022
   vault token create -orphan -policy=data-readiness -period=768h -display-name=data-readiness -field=token > "$SERVICE_AUTH_DIR/data-readiness.tmp"
