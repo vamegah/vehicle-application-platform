@@ -33,8 +33,8 @@ DEPLOYABLES = {
     "release-assurance": "release-assurance", "release-assurance-sidecar": "release-assurance", "api-gateway": "api-gateway",
     "audit-sink": "audit-sink", "web": "web",
 }
-# Task 6.1: the Celery worker and beat also need their broker, the one local Redis.
-CELERY = {"data-readiness-worker", "data-readiness-beat"}
+# Task 6.1: the Celery worker and beat also need their broker, the one local Redis; the API enqueues ingestions on it (task 6.7a).
+CELERY = {"data-readiness-worker", "data-readiness-beat", "data-readiness-api"}
 LOCAL_IMAGE = re.compile(r"^autoreliance/[a-z0-9-]+:dev$")
 DOCKERFILES = sorted((PLATFORM / "deployables").rglob("Dockerfile*"))
 

@@ -626,7 +626,16 @@ export interface components {
             sourceRecordKey: string;
             /** @enum {string} */
             entityType: "vehicle" | "component-instance" | "software-artifact" | "configuration-snapshot";
-            /** @description Source attributes as submitted. Stored unchanged as the raw record (Req 2.1). */
+            /**
+             * @description Source attributes as submitted. Stored unchanged as the raw record (Req 2.1). The attribute names are
+             *     the canonical ones; an unknown name rejects the record (it goes to the dead-letter store).
+             *     vehicle: vin, modelYear, trim, plant, buildDate.
+             *     component-instance: partNumber, supplierBatch.
+             *     software-artifact: ecu, firmwareVersion, calibrationId.
+             *     configuration-snapshot: vehicle.vin, vehicle.modelYear, vehicle.trim, vehicle.plant, vehicle.buildDate,
+             *     software.<n>.ecu, software.<n>.firmwareVersion, software.<n>.calibrationId (n = 0, 1, ... without gaps),
+             *     and region. A modelYear given as a string of digits is converted to an integer.
+             */
             attributes: {
                 [key: string]: string | number | boolean | null;
             };

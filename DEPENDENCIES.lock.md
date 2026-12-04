@@ -140,9 +140,9 @@ before the service, so pip finds the pin already satisfied. Their own third-part
 | Package | Version | Notes |
 |---|---|---|
 | autoreliance-events | 0.1.0 | `libs/python/events` (tasks 4.1 to 4.3). Used by `data-readiness` (task 6.1: the outbox relay). |
-| autoreliance-tenancy | 0.1.0 | `libs/python/tenancy` (task 4.4). Planned (task 6.11). |
+| autoreliance-tenancy | 0.1.0 | `libs/python/tenancy` (task 4.4). Used by `data-readiness` (task 6.7a: the Internal_Principal middleware and tenant-scoped database access). |
 | autoreliance-observability | 0.1.0 | `libs/python/observability` (task 4.5). Planned (task 6.11). |
-| autoreliance-api | 0.1.0 | `libs/python/api` (task 4.8). Planned (task 6.11). |
+| autoreliance-api | 0.1.0 | `libs/python/api` (task 4.8). Used by `data-readiness` (task 6.7a: the envelope and problem+json). |
 
 ## Node (web)
 Toolchain: Node 24.22.3 (Active LTS, 2025-10-28 to 2028-04-30; read from nodejs.org/dist/index.json and endoflife.date on 2026-11-26). Node 26.13.1 also became LTS on 2026-10-28 and is not selected. Every package below declares an engines range that includes Node 24.22.3 (checked with `npm view` on 2026-11-26). `npm install --package-lock-only` over the whole set below resolved with no peer conflict.

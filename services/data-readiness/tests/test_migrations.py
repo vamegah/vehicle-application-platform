@@ -30,8 +30,10 @@ DOMAIN_TABLES = {"canonical_vehicle", "canonical_component_instance", "canonical
                  "raw_record", "normalized_record", "dead_letter_ingestion", "document_extraction", "source_record_state"}
 # Task 6.2: the Entity_Resolver tables.
 IDENTITY_TABLES = {"identity_alias", "identity_resolution_issue"}
-ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES
-HEAD = "0005_identity_resolution"
+# Task 6.7a: the Ingestion_Pipeline tables.
+INGESTION_TABLES = {"ingestion", "data_lineage"}
+ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES | INGESTION_TABLES
+HEAD = "0006_ingestion"
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 
@@ -196,7 +198,7 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
     import json
     import uuid
 
-    vehicle, raw = str(uuid.uuid4()), str(uuid.uuid4())
+    vehicle, raw, ingestion, normalized = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 
     def h(seed: str) -> str:
         import hashlib
@@ -215,12 +217,18 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
         ("canonical_configuration_snapshot", f"INSERT INTO {s}.canonical_configuration_snapshot (canonical_id, tenant_id, source_identifier_hash, "
                                              "vehicle_id, ecu_set, firmware_set, region) VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, 'FICTIONAL-EU')",
          (str(uuid.uuid4()), tenant, h("cs"), vehicle, json.dumps(["ECU-1"]), json.dumps(["1.0.0"]))),
-        ("raw_record", f"INSERT INTO {s}.raw_record (id, tenant_id, source_system, payload_bytes) VALUES (%s, %s, 'FICTIONAL-ERP', %s)",
-         (raw, tenant, b'{"fictional": true}')),
-        ("normalized_record", f"INSERT INTO {s}.normalized_record (id, tenant_id, raw_record_id, source_system, entity_type, natural_key_hash) "
-                              "VALUES (%s, %s, %s, 'FICTIONAL-ERP', 'vehicle', %s)", (str(uuid.uuid4()), tenant, raw, h("nk"))),
-        ("dead_letter_ingestion", f"INSERT INTO {s}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors) "
-                                  "VALUES (%s, %s, 'FICTIONAL-ERP', %s, '[\"fictional error\"]'::jsonb)", (str(uuid.uuid4()), tenant, b"bad")),
+        ("ingestion", f"INSERT INTO {s}.ingestion (id, tenant_id, source_type, source_system, received) "
+                      "VALUES (%s, %s, 'erp', 'FICTIONAL-ERP', 2)", (ingestion, tenant)),
+        ("raw_record", f"INSERT INTO {s}.raw_record (id, tenant_id, source_system, payload_bytes, ingestion_id, record_index, content_hash) "
+                       "VALUES (%s, %s, 'FICTIONAL-ERP', %s, %s, 0, %s)", (raw, tenant, b'{"fictional": true}', ingestion, h("raw"))),
+        ("normalized_record", f"INSERT INTO {s}.normalized_record (id, tenant_id, raw_record_id, source_system, entity_type, natural_key_hash, "
+                              "content_hash, outcome) VALUES (%s, %s, %s, 'FICTIONAL-ERP', 'vehicle', %s, %s, 'ambiguous')",
+         (normalized, tenant, raw, h("nk"), h("raw"))),
+        ("data_lineage", f"INSERT INTO {s}.data_lineage (raw_record_id, tenant_id, normalized_record_id, source_system) "
+                         "VALUES (%s, %s, %s, 'FICTIONAL-ERP')", (raw, tenant, normalized)),
+        ("dead_letter_ingestion", f"INSERT INTO {s}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors, ingestion_id, "
+                                  "record_index) VALUES (%s, %s, 'FICTIONAL-ERP', %s, '[\"fictional error\"]'::jsonb, %s, 1)",
+         (str(uuid.uuid4()), tenant, b"bad", ingestion)),
         ("document_extraction", f"INSERT INTO {s}.document_extraction (id, tenant_id, canonical_document_id, object_store_uri, content_sha256, "
                                 "extracted_text, text_sha256, source_event_id) VALUES (%s, %s, %s, %s, %s, 'fictional text', %s, %s)",
          (str(uuid.uuid4()), tenant, str(uuid.uuid4()), f"s3://autoreliance-raw-dev/{tenant}/raw/fictional.pdf", h("pdf"), h("txt"),
