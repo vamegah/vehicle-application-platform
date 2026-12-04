@@ -282,7 +282,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Property 3: Missing or malformed identifiers are rejected without publication**
     - **Validates: Requirements 1.7**
 
-  - [ ] 6.6 Write property test for ambiguous matches
+  - [x] 6.6 Write property test for ambiguous matches
     - **Property 4: Ambiguous matches withhold publication**
     - **Validates: Requirements 1.8**
 
