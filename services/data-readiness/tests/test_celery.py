@@ -14,7 +14,7 @@ import pytest
 
 from autoreliance_events.outbox import Result
 from app.data_readiness import celery_app, config, tasks
-from app.data_readiness.celery_app import BEAT_SCHEDULE, OUTBOX_RELAY_TASK, create_celery
+from app.data_readiness.celery_app import BEAT_SCHEDULE, NORMALIZE_TASK, OUTBOX_RELAY_TASK, create_celery
 
 SERVICE = Path(__file__).resolve().parents[1]
 REPO = SERVICE.parents[1]
@@ -74,7 +74,8 @@ def test_the_beat_schedule_lists_only_data_readiness_cadence_tasks():
     app = create_celery(BROKER)
     app.loader.import_default_modules()
     assert scheduled <= set(app.tasks), "every scheduled task is registered"
-    assert {t for t in app.tasks if not t.startswith("celery.")} == {OUTBOX_RELAY_TASK}
+    # Task 6.7a: the API enqueues the normalization task on demand; only the outbox relay is scheduled.
+    assert {t for t in app.tasks if not t.startswith("celery.")} == {OUTBOX_RELAY_TASK, NORMALIZE_TASK}
 
 
 # ---------------------------------------------------------------------- entrypoints
@@ -110,7 +111,8 @@ def test_the_worker_and_api_entrypoints_never_start_beat_and_beat_starts_only_be
     assert re.search(r'(?m)^CMD \["uvicorn", "app.data_readiness.main:app"', dockerfile)
 
 
-def test_the_api_process_never_imports_celery():
+def test_the_api_process_does_not_import_celery_at_start():
+    # Task 6.7a: Celery is imported on the first enqueue only; the API never starts a worker or beat (ADR-009).
     code = "import sys, app.data_readiness.main; print(any(m == 'celery' or m.startswith('celery.') for m in sys.modules))"
     out = subprocess.run([sys.executable, "-c", code], cwd=SERVICE, capture_output=True, text=True, check=True).stdout.strip()
     assert out == "False"

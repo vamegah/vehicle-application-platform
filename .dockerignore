@@ -13,6 +13,11 @@
 # Task 6.1: the in-repository packages data-readiness installs first.
 !libs/python/events/pyproject.toml
 !libs/python/events/src/**
+# Task 6.7a: the tenancy and api packages data-readiness installs after the events package.
+!libs/python/tenancy/pyproject.toml
+!libs/python/tenancy/src/**
+!libs/python/api/pyproject.toml
+!libs/python/api/src/**
 !services/release-assurance/inference-sidecar/pyproject.toml
 !services/release-assurance/inference-sidecar/app/**
 !apps/web/.next/standalone/**

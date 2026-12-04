@@ -297,6 +297,8 @@ services:
     environment:
       # Task 1.7: data-readiness receives only the broker connection string, read from Vault (task 4.4).
       AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker
+      # Task 6.7a: the API stores ingestions as the data_readiness role and enqueues normalization on the broker.
+      AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness
       VAULT_ADDR: http://vault:8200
       # Task 6.1: the per-service Vault token vault-init writes (read-only policy on this service's paths).
       AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
@@ -315,6 +317,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       vault-init:
         condition: service_completed_successfully
     mem_limit: 256m
@@ -330,6 +334,7 @@ services:
     environment:
       AUTORELIANCE_REDIS_BROKER_VAULT_PATH: kv/platform/redis/broker
       AUTORELIANCE_DB_RELAY_VAULT_PATH: kv/platform/postgres/data_readiness_relay
+      AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       VAULT_ADDR: http://vault:8200
       # Task 6.1: the per-service Vault token vault-init writes (read-only policy on this service's paths).

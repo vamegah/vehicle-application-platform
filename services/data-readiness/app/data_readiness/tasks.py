@@ -13,7 +13,8 @@ from confluent_kafka import Producer
 from autoreliance_events.outbox import OutboxRelay, producer_config
 
 from . import config
-from .celery_app import OUTBOX_RELAY_TASK
+from . import pipeline, runtime
+from .celery_app import NORMALIZE_TASK, OUTBOX_RELAY_TASK
 
 LOG = logging.getLogger(__name__)
 SCHEMA = "data_readiness"
@@ -33,6 +34,20 @@ def relay() -> OutboxRelay:
     return OutboxRelay(connect, SCHEMA, producer, batch_size=100, send_timeout=30.0)
 
 
+MAX_RETRIES = 3
+@shared_task(name=NORMALIZE_TASK, bind=True, ignore_result=True, max_retries=MAX_RETRIES)
+def normalize_ingestion(self, tenant_id: str, ingestion_id: str) -> str | None:
+    """Normalize the raw records of one ingestion (task 6.7a). A failure is retried with a growing delay; after the last
+    retry the ingestion is marked failed. Raw records already normalized keep their outcome, so a retry resumes."""
+    resources = runtime.default()
+    try:
+        return pipeline.process(resources.tenant_db, resources.resolver, resources.keys, tenant_id, ingestion_id)
+    except Exception as error:  # noqa: BLE001 - any failure is retried, then recorded on the ingestion
+        if self.request.retries >= MAX_RETRIES:
+            LOG.error("ingestion %s failed after %s retries: %s", ingestion_id, MAX_RETRIES, type(error).__name__)
+            resources.tenant_db.in_tenant_transaction(tenant_id, lambda conn: pipeline.fail(conn, ingestion_id))
+            raise
+        raise self.retry(exc=error, countdown=5 * 2 ** self.request.retries)
 @shared_task(name=OUTBOX_RELAY_TASK, ignore_result=True)
 def outbox_relay() -> dict:
     result = relay().publish_pending()

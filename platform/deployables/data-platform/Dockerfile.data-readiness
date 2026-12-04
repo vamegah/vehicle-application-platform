@@ -10,6 +10,14 @@ WORKDIR /src/libs/events
 COPY libs/python/events/pyproject.toml ./
 COPY libs/python/events/src ./src
 RUN pip install --no-compile . && rm -rf build src/*.egg-info
+WORKDIR /src/libs/tenancy
+COPY libs/python/tenancy/pyproject.toml ./
+COPY libs/python/tenancy/src ./src
+RUN pip install --no-compile . && rm -rf build src/*.egg-info
+WORKDIR /src/libs/api
+COPY libs/python/api/pyproject.toml ./
+COPY libs/python/api/src ./src
+RUN pip install --no-compile . && rm -rf build src/*.egg-info
 WORKDIR /app
 COPY services/data-readiness/pyproject.toml services/data-readiness/alembic.ini ./
 COPY services/data-readiness/app ./app
