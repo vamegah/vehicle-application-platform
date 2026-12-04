@@ -40,7 +40,13 @@ paths:
         it asynchronously (Req 2.1, 2.2). Submitting the same record again produces exactly one normalized
         record (Req 2.6). A record that fails schema validation goes to the dead-letter store with its errors
         and the rest of the batch continues (Req 2.5). A CAN log (MDF4 with its DBC) is submitted as
-        multipart/form-data with sourceType can-log (Req 2.3).
+        multipart/form-data with sourceType can-log (Req 2.3). It is decoded within the request, so the response is
+        202 with an ingestion that is already completed; its counts are CAN frames (received, accepted when decoded
+        with the DBC, rejected, duplicate when the same MDF with the same DBC was ingested before). The decoded signals
+        are stored linked to a source file ID, a UUID derived from the tenant, the source system, and the SHA-256 of
+        both files; the files themselves are not kept. An MDF over 16 MiB, a DBC over 1 MiB, or a file that decodes to
+        more than 500000 signal samples is a 413; a file that is not a valid MDF4 with CAN frames or a DBC that does not
+        parse is a 400 and nothing is stored.
       tags: [ingestion]
       security:
         - tenantPrincipal: [data-engineer]

@@ -321,7 +321,8 @@ services:
         condition: service_healthy
       vault-init:
         condition: service_completed_successfully
-    mem_limit: 256m
+    # Task 6.10: the API decodes an uploaded CAN log (an MDF of up to 16 MiB) in memory with pandas and numpy.
+    mem_limit: 512m
 
   # Task 6.1 (ADR-009): Celery worker replicas on the Redis_Broker, and exactly one beat process in its own service.
   data-readiness-worker:

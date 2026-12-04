@@ -302,7 +302,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Property 6: Duplicate submission yields exactly one normalized record**
     - **Validates: Requirements 2.6**
 
-  - [ ] 6.10 Implement CAN log (MDF/DBC) ingestion
+  - [x] 6.10 Implement CAN log (MDF/DBC) ingestion
     - Decode ASAM MDF files with `asammdf` and the supplied DBC with `cantools`, and store decoded signals linked to the source file ID.
     - Acceptance: a fixture MDF plus DBC produces the expected signal values linked to the file ID. Dependency gate: exact pins and ledger rows for `asammdf` and `cantools`.
     - Tests: fixture-based unit tests for MDF/DBC decode and an integration test through the ingestion endpoint.

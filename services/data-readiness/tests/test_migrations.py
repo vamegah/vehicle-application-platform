@@ -32,8 +32,10 @@ DOMAIN_TABLES = {"canonical_vehicle", "canonical_component_instance", "canonical
 IDENTITY_TABLES = {"identity_alias", "identity_resolution_issue"}
 # Task 6.7a: the Ingestion_Pipeline tables.
 INGESTION_TABLES = {"ingestion", "data_lineage"}
-ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES | INGESTION_TABLES
-HEAD = "0007_ingestion_sweep"
+# Task 6.10: the CAN log tables.
+CAN_TABLES = {"can_log", "decoded_signal"}
+ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES | INGESTION_TABLES | CAN_TABLES
+HEAD = "0008_can_logs"
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 
@@ -198,7 +200,7 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
     import json
     import uuid
 
-    vehicle, raw, ingestion, normalized = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+    vehicle, raw, ingestion, normalized, can_log = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 
     def h(seed: str) -> str:
         import hashlib
@@ -224,6 +226,11 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
         ("normalized_record", f"INSERT INTO {s}.normalized_record (id, tenant_id, raw_record_id, source_system, entity_type, natural_key_hash, "
                               "content_hash, outcome) VALUES (%s, %s, %s, 'FICTIONAL-ERP', 'vehicle', %s, %s, 'ambiguous')",
          (normalized, tenant, raw, h("nk"), h("raw"))),
+        ("can_log", f"INSERT INTO {s}.can_log (id, tenant_id, ingestion_id, source_system, mdf_sha256, dbc_sha256, mdf_size, dbc_size, frame_count, "
+                    "decoded_frame_count, signal_sample_count) VALUES (%s, %s, %s, 'FICTIONAL-ERP', %s, %s, 100, 10, 3, 3, 1)",
+         (can_log, tenant, ingestion, h("mdf"), h("dbc"))),
+        ("decoded_signal", f"INSERT INTO {s}.decoded_signal (can_log_id, tenant_id, sample_index, channel, time_offset, message, signal, value) "
+                           "VALUES (%s, %s, 0, 0, 0.5, 'FictEngine', 'EngineSpeed', 800.0)", (can_log, tenant)),
         ("data_lineage", f"INSERT INTO {s}.data_lineage (raw_record_id, tenant_id, normalized_record_id, source_system) "
                          "VALUES (%s, %s, %s, 'FICTIONAL-ERP')", (raw, tenant, normalized)),
         ("dead_letter_ingestion", f"INSERT INTO {s}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors, ingestion_id, "
