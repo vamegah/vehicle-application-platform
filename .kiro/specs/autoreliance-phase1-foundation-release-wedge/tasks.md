@@ -278,7 +278,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Property 2: Identity event round-trip**
     - **Validates: Requirements 1.10**
 
-  - [ ] 6.5 Write property test for rejection of missing or malformed identifiers
+  - [x] 6.5 Write property test for rejection of missing or malformed identifiers
     - **Property 3: Missing or malformed identifiers are rejected without publication**
     - **Validates: Requirements 1.7**
 
