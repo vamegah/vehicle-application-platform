@@ -1,0 +1,25 @@
+VERSION "FICTIONAL-DBC-1"
+
+NS_ :
+
+BS_:
+
+BU_: FICT_ECU
+
+BO_ 256 FictEngine: 8 FICT_ECU
+ SG_ EngineSpeed : 0|16@1+ (0.25,0) [0|16000] "rpm" Vector__XXX
+ SG_ CoolantTemp : 16|8@1+ (1,-40) [-40|215] "degC" Vector__XXX
+ SG_ GearState : 24|3@1+ (1,0) [0|7] "" Vector__XXX
+
+BO_ 512 FictBrake: 4 FICT_ECU
+ SG_ BrakePressure : 0|12@1+ (0.1,0) [0|400] "bar" Vector__XXX
+
+BO_ 2164199988 FictExtended: 8 FICT_ECU
+ SG_ Odometer : 0|32@1+ (0.1,0) [0|400000] "km" Vector__XXX
+
+BO_ 768 FictMux: 8 FICT_ECU
+ SG_ Mode M : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ SensorA m0 : 8|16@1+ (0.5,0) [0|30000] "V" Vector__XXX
+ SG_ SensorB m1 : 8|16@1+ (0.5,0) [0|30000] "A" Vector__XXX
+
+VAL_ 256 GearState 0 "Park" 1 "Reverse" 2 "Neutral" 3 "Drive" ;

@@ -111,9 +111,25 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | opentelemetry-semantic-conventions | 0.66b2 | PyPI, latest resolved on 2026-12-02. Dependency of `opentelemetry-sdk` (beta-numbered); approved by the user on 2026-12-02 (task 4.5b). |
 | googleapis-common-protos | 1.76.0 | PyPI, latest resolved on 2026-12-02. Dependency of the OTLP gRPC exporter; approved by the user on 2026-12-02 (task 4.5b). |
 | prometheus-client | 0.26.0 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b): the fixed metric set and `GET /metrics` on port 9464. |
-| asammdf | 8.8.34 | PyPI, 2026-11-26. ASAM MDF reader. Planned (task 6.10). |
-| cantools | 45.2.0 | PyPI, 2026-11-26. Planned (task 6.10). |
-| python-can | 4.6.1 | PyPI, 2026-11-26. Planned (task 6.10). |
+| asammdf | 8.8.34 | PyPI, 2026-11-26. ASAM MDF reader: reads the CAN bus-logging frames of an uploaded MDF4 file. Used by `services/data-readiness` (task 6.10); approved by the user on 2026-12-04. |
+| cantools | 45.2.0 | PyPI, 2026-11-26. Decodes the frames with the supplied DBC. Used by `services/data-readiness` (task 6.10); approved by the user on 2026-12-04. |
+| python-can | 4.6.1 | PyPI, 2026-11-26. Dependency of `cantools`; its MF4 writer also builds the fictional MDF fixtures of the tests. Used by `services/data-readiness` (task 6.10); approved by the user on 2026-12-04. |
+| argparse-addons | 0.12.0 | Dependency of `cantools`. PyPI, resolved on 2026-12-04 in a clean Python 3.12 environment with `asammdf` 8.8.34, `cantools` 45.2.0, and `python-can` 4.6.1 (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| bitstruct | 8.24.0 | Dependency of `cantools`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| canmatrix | 1.2 | Dependency of `asammdf` (its DBC and ARXML reading). PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| chardet | 7.7.0 | Dependency of `asammdf`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| crccheck | 1.3.1 | Dependency of `cantools`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| deflate | 0.9.0 | Dependency of `asammdf` on x86-64 only (environment marker). PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| isal | 1.9.1 | Dependency of `asammdf` on x86-64 only (environment marker). PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| lxml | 6.2.1 | Dependency of `asammdf`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| lz4 | 4.4.5 | Dependency of `asammdf`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| numexpr | 2.14.2 | Dependency of `asammdf`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| numpy | 2.5.5 | Dependency of `asammdf`, `pandas`, and `numexpr`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| pandas | 3.1.2 | Dependency of `asammdf`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| python-multipart | 0.0.34 | Parses the `multipart/form-data` CAN log upload of the ingest route (the form support of FastAPI and Starlette); it has no dependencies. PyPI, latest on 2026-12-04; approved by the user on 2026-12-04 (task 6.10). |
+| textparser | 0.26.2 | Dependency of `cantools`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| wrapt | 1.17.3 | Dependency of `python-can`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
+| zstd | 1.5.7.2 | Dependency of `asammdf`. PyPI, resolved on 2026-12-04 in the same environment (`pip check` clean); approved by the user on 2026-12-04 (task 6.10). |
 | xgboost | 3.4.1 | KEPT (ADR-004). Re-verified on PyPI 2026-11-26 (requires Python 3.12 or later). Used only in the release-assurance inference sidecar, for risk scoring (failure-likelihood ranking of tests). Seeded and deterministic. The pin check rejects it in any other manifest. Planned (task 12.10). |
 | scikit-learn | 1.9.1 | KEPT (ADR-004). Re-verified on PyPI 2026-11-26. Used only in the release-assurance inference sidecar, for coverage analysis. Seeded and deterministic. The pin check rejects it in any other manifest. Planned (task 12.10). |
 | pytest | 9.2.0 | PyPI, 2026-11-26. |

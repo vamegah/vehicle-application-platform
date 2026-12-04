@@ -13,7 +13,7 @@ from autoreliance_tenancy import context
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from . import pipeline
+from . import can_api, pipeline
 from .ingest_schema import MAX_BODY_BYTES, SOURCE_SYSTEM, SOURCE_TYPES, parse_batch
 from .runtime import Runtime
 LOG = logging.getLogger(__name__)
@@ -39,8 +39,7 @@ def register(app: FastAPI, runtime: Callable[[], Runtime]) -> None:
         if source_type not in SOURCE_TYPES:
             raise ApiError.bad_request("Unknown source type.", FieldError("/sourceType", f"must be one of {', '.join(SOURCE_TYPES)}"))
         if source_type == "can-log":
-            raise ApiError.bad_request("A CAN log is submitted as multipart/form-data, which this service does not accept yet.",
-                                       FieldError("/sourceType", "can-log is not available"))
+            return await can_api.ingest_can_log(request, principal, runtime())
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             raise ApiError.bad_request("The request body must be application/json.", FieldError("/", "unsupported content type"))
         declared = request.headers.get("content-length", "")
