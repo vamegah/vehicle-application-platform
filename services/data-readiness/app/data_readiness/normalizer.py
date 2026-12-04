@@ -11,7 +11,10 @@ consumers translate their events themselves, tasks 6.12 and 6.13). Attribute nam
 A model year given as a string of digits becomes an integer; every other value is passed on as submitted, and the
 Entity_Resolver rejects a missing or malformed one with its stored reason (Req 1.7). An attribute name that is not in
 the list is an error (it is never ignored). The result also holds `fields`, the canonical values stored with the
-normalized record: every mapped attribute except the VIN, which is a raw identifier (Req 1.9)."""
+normalized record: every mapped attribute except the VIN, which is a raw identifier (Req 1.9).
+denormalize() is the inverse (task 6.8, Requirement 2.9): it returns the source attributes of a Normalized result, from
+the resolver record that normalize() builds (which still holds the VIN; the stored `fields` do not). The values come
+back as normalized: a model year given as a string of digits returns as the integer."""
 from __future__ import annotations
 import re
 from dataclasses import dataclass
@@ -42,6 +45,25 @@ def _vehicle(attrs: dict, prefix: str = "") -> tuple[VehicleRecord, dict]:
     get = lambda n: attrs.get(prefix + n)  # noqa: E731
     record = VehicleRecord(get("vin"), _year(get("modelYear")), get("trim"), get("plant"), get("buildDate"))
     return record, {"modelYear": record.model_year, "trim": record.trim, "plant": record.plant, "buildDate": record.build_date}
+def denormalize(normalized: Normalized) -> dict:
+    """The source attributes (canonical names) of a normalized record; normalize(entity_type, denormalize(n)) == n."""
+    record = normalized.record
+    if normalized.entity_type == "vehicle":
+        return _vehicle_attributes(record)
+    if normalized.entity_type == "component-instance":
+        return {"partNumber": record.part_number, "supplierBatch": record.supplier_batch}
+    if normalized.entity_type == "software-artifact":
+        return _software_attributes(record)
+    attributes = _vehicle_attributes(record.vehicle, "vehicle.")
+    for index, item in enumerate(record.software):
+        attributes.update(_software_attributes(item, f"software.{index}."))
+    attributes["region"] = record.region
+    return attributes
+def _vehicle_attributes(record: VehicleRecord, prefix: str = "") -> dict:
+    return {prefix + "vin": record.vin, prefix + "modelYear": record.model_year, prefix + "trim": record.trim,
+            prefix + "plant": record.plant, prefix + "buildDate": record.build_date}
+def _software_attributes(record: SoftwareArtifactRecord, prefix: str = "") -> dict:
+    return {prefix + "ecu": record.ecu, prefix + "firmwareVersion": record.firmware_version, prefix + "calibrationId": record.calibration_id}
 def normalize(entity_type: str, attributes: dict) -> Normalized:
     """The resolver record and canonical fields of a source record; NormalizationError for unknown or misnumbered names."""
     if entity_type == "vehicle":

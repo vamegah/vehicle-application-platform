@@ -13,6 +13,8 @@ description = "AutoReliance AI release-assurance inference sidecar"
 requires-python = "==3.12.*"
 dependencies = [
     "fastapi==0.165.0",
+    # fastapi 0.165.0 requires opentelemetry-api>=1.44.0; 1.46.0 (2026-12-04) breaks fastapi.telemetry, so the ledger version is pinned here.
+    "opentelemetry-api==1.45.2",
     "pydantic==2.14.4",
     "uvicorn==0.54.0",
 ]

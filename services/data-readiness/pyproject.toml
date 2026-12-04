@@ -41,6 +41,8 @@ dependencies = [
     # Task 6.1: the outbox relay producer.
     "confluent-kafka==2.16.2",
     "fastapi==0.165.0",
+    # fastapi 0.165.0 requires opentelemetry-api>=1.44.0; 1.46.0 (2026-12-04) breaks fastapi.telemetry, so the ledger version is pinned here.
+    "opentelemetry-api==1.45.2",
     # Task 6.1: Vault (the broker connection string and the database credentials) through hvac and its dependencies.
     "certifi==2026.11.20",
     "charset-normalizer==3.5.3",

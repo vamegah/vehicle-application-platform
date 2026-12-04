@@ -12,9 +12,13 @@ dependencies = []
 [project.optional-dependencies]
 fastapi = [
     "fastapi==0.165.0",
+    # fastapi 0.165.0 requires opentelemetry-api>=1.44.0; 1.46.0 (2026-12-04) breaks fastapi.telemetry, so the ledger version is pinned here.
+    "opentelemetry-api==1.45.2",
 ]
 test = [
     "fastapi==0.165.0",
+    # fastapi 0.165.0 requires opentelemetry-api>=1.44.0; 1.46.0 (2026-12-04) breaks fastapi.telemetry, so the ledger version is pinned here.
+    "opentelemetry-api==1.45.2",
     "httpx==0.29.0",
     # Task 4.9: property tests (Hypothesis and its one dependency).
     "hypothesis==6.170.17",
