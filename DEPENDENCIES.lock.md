@@ -102,7 +102,7 @@ Toolchain: Python 3.12.16 (latest 3.12.x on endoflife.date/api/python.json, read
 | s3transfer | 0.19.3 | Pinned exactly with boto3 (ADR-013). Approved by user, Decision 3 (as part of boto3). Planned (task 6.12). |
 | grpcio | 1.85.4 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b): transport of the OTLP gRPC span exporter. No Python gRPC service exists in Phase 1. |
 | protobuf | 7.36.2 | PyPI, 2026-11-26. Python protobuf runtime (the 7.x series matches the 4.36 Java line). Used by `libs/python/observability` (task 4.5b) (OTLP). |
-| opentelemetry-api | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b). |
+| opentelemetry-api | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b). Also pinned beside `fastapi` in the manifests that install it (`libs/python/api`, `libs/python/tenancy` tests, `services/data-readiness`, the release-assurance inference sidecar): `fastapi` 0.165.0 requires `opentelemetry-api>=1.44.0`, and 1.46.0 (released 2026-12-04) breaks `fastapi.telemetry` (`get_logger()` signature), which failed the module builds and the sidecar health check. Reuse of an approved library at its ledger version, not a new library. |
 | opentelemetry-sdk | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b). |
 | opentelemetry-exporter-otlp-proto-grpc | 1.45.2 | PyPI, 2026-11-26. Used by `libs/python/observability` (task 4.5b): spans to the collector over OTLP gRPC (decided by the user on 2026-12-02). |
 | opentelemetry-proto | 1.45.2 | PyPI, latest resolved on 2026-12-02. Dependency of the OTLP exporter; approved by the user on 2026-12-02 (task 4.5b). |
