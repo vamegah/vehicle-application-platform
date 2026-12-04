@@ -298,7 +298,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Property 5: Normalize/denormalize round trip**
     - **Validates: Requirements 2.9**
 
-  - [ ] 6.9 Write property test for duplicate submission
+  - [x] 6.9 Write property test for duplicate submission
     - **Property 6: Duplicate submission yields exactly one normalized record**
     - **Validates: Requirements 2.6**
 
