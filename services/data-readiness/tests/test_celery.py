@@ -14,7 +14,7 @@ import pytest
 
 from autoreliance_events.outbox import Result
 from app.data_readiness import celery_app, config, tasks
-from app.data_readiness.celery_app import BEAT_SCHEDULE, NORMALIZE_TASK, OUTBOX_RELAY_TASK, create_celery
+from app.data_readiness.celery_app import BEAT_SCHEDULE, NORMALIZE_TASK, OUTBOX_RELAY_TASK, SWEEP_TASK, create_celery
 
 SERVICE = Path(__file__).resolve().parents[1]
 REPO = SERVICE.parents[1]
@@ -68,14 +68,14 @@ def test_no_data_readiness_code_names_the_cache():
 
 def test_the_beat_schedule_lists_only_data_readiness_cadence_tasks():
     scheduled = {entry["task"] for entry in BEAT_SCHEDULE.values()}
-    assert scheduled == {OUTBOX_RELAY_TASK}
+    assert scheduled == {OUTBOX_RELAY_TASK, SWEEP_TASK}  # task 6.7b added the ingestion sweep
     assert all(name.startswith(celery_app.TASK_PREFIX) for name in scheduled)
     assert not any(re.search(r"(?i)connector|poll|legacy", name) for name in list(BEAT_SCHEDULE) + list(scheduled))
     app = create_celery(BROKER)
     app.loader.import_default_modules()
     assert scheduled <= set(app.tasks), "every scheduled task is registered"
     # Task 6.7a: the API enqueues the normalization task on demand; only the outbox relay is scheduled.
-    assert {t for t in app.tasks if not t.startswith("celery.")} == {OUTBOX_RELAY_TASK, NORMALIZE_TASK}
+    assert {t for t in app.tasks if not t.startswith("celery.")} == {OUTBOX_RELAY_TASK, SWEEP_TASK, NORMALIZE_TASK}
 
 
 # ---------------------------------------------------------------------- entrypoints

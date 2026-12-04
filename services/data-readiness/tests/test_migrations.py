@@ -33,7 +33,7 @@ IDENTITY_TABLES = {"identity_alias", "identity_resolution_issue"}
 # Task 6.7a: the Ingestion_Pipeline tables.
 INGESTION_TABLES = {"ingestion", "data_lineage"}
 ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES | INGESTION_TABLES
-HEAD = "0006_ingestion"
+HEAD = "0007_ingestion_sweep"
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 

@@ -37,6 +37,22 @@ def _view(row) -> dict:
     return {"ingestionId": row[0], "sourceType": row[1], "sourceSystem": row[2], "status": row[3], "receivedAt": _stamp(row[4]),
             "completedAt": _stamp(row[5]),
             "counts": {"received": row[6], "accepted": row[7], "rejected": row[8], "ambiguous": row[9], "duplicate": row[10]}}
+_COUNTS = "sum(received)::int, sum(accepted)::int, sum(rejected)::int, sum(ambiguous)::int, sum(duplicate)::int"
+def _report(row, generated_at: datetime) -> dict:
+    return {"sourceSystem": row[0], "counts": {"received": row[1], "accepted": row[2], "rejected": row[3], "ambiguous": row[4],
+                                                "duplicate": row[5]}, "generatedAt": _stamp(generated_at)}
+def quality_reports(conn: psycopg.Connection, after: str | None, limit: int, now: datetime) -> tuple[list[dict], str | None]:
+    """One page of data quality reports (Req 2.8), ordered by source system: the sums of the record counts of the
+    tenant's ingestions per source system. Returns the reports and the position of the next page (None on the last)."""
+    where, params = ("WHERE source_system COLLATE \"C\" > %s", [after]) if after is not None else ("", [])
+    found = conn.execute(f"SELECT source_system, {_COUNTS} FROM {SCHEMA}.ingestion {where} GROUP BY source_system "
+                         "ORDER BY source_system COLLATE \"C\" LIMIT %s", (*params, limit + 1)).fetchall()
+    page = [_report(r, now) for r in found[:limit]]
+    return page, (page[-1]["sourceSystem"] if len(found) > limit else None)
+def quality_report(conn: psycopg.Connection, source_system: str, now: datetime) -> dict | None:
+    row = conn.execute(f"SELECT source_system, {_COUNTS} FROM {SCHEMA}.ingestion WHERE source_system = %s GROUP BY source_system",
+                       (source_system,)).fetchone()
+    return None if row is None else _report(row, now)
 def get_ingestion(conn: psycopg.Connection, ingestion_id: str) -> dict | None:
     """The contract's Ingestion of the connection's tenant (row-level security hides every other tenant's)."""
     row = conn.execute(_VIEW + " WHERE id = %s", (ingestion_id,)).fetchone()
@@ -141,6 +157,13 @@ def normalize_one(conn: psycopg.Connection, resolver: EntityResolver, keys: Iden
                  (tenant, raw_id, normalized_id, source_system))
     conn.execute(f"UPDATE {SCHEMA}.ingestion SET {OUTCOME_COLUMN[outcome]} = {OUTCOME_COLUMN[outcome]} + 1 WHERE id = %s", (ingestion_id,))
     return outcome
+def stuck_ingestions(conn: psycopg.Connection, limit: int, accepted_after: float, processing_after: float) -> list[tuple[str, str]]:
+    """(tenant id, ingestion id) of the ingestions that made no progress: accepted and never picked up, or processing
+    with a worker that stopped. Runs as the data_readiness_relay role, which sees these two columns of the open rows only."""
+    return [(r[0], r[1]) for r in conn.execute(
+        f"SELECT tenant_id::text, id::text FROM {SCHEMA}.ingestion WHERE (status = 'accepted' AND updated_at < now() - make_interval(secs => %s)) "
+        "OR (status = 'processing' AND updated_at < now() - make_interval(secs => %s)) ORDER BY updated_at LIMIT %s",
+        (accepted_after, processing_after, limit)).fetchall()]
 def process(tenant_db, resolver: EntityResolver, keys: IdentityKeys, tenant: str, ingestion_id: str) -> str | None:
     """Normalize every pending raw record of an ingestion, one transaction per record; return the final status."""
     status = tenant_db.in_tenant_transaction(tenant, lambda conn: start(conn, ingestion_id))

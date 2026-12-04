@@ -19,7 +19,7 @@
 #     generated here once per tenant and never printed)
 #   - per-service read-only policies and tokens (task 6.1): data-readiness reads the broker connection string, its
 #     two PostgreSQL credentials, every tenant's identity key (task 6.2), and the public keys of the Internal_Principal
-#     signer (a read of the transit key returns public keys only, task 6.7a); the token goes to
+#     signer (a read of the transit key returns public keys only, task 6.7a), and the cursor signing key (task 6.7b); the token goes to
 #     $SERVICE_AUTH_DIR/<service> on a shared volume, never to the log
 set -eu
 
@@ -107,6 +107,7 @@ path "kv/data/platform/postgres/data_readiness" { capabilities = ["read"] }
 path "kv/data/platform/postgres/data_readiness_relay" { capabilities = ["read"] }
 path "kv/data/tenants/+/identity/hmac" { capabilities = ["read"] }
 path "transit/keys/internal-principal" { capabilities = ["read"] }
+path "kv/data/platform/api/cursor-signing" { capabilities = ["read"] }
 EOF
   umask 022
   vault token create -orphan -policy=data-readiness -period=768h -display-name=data-readiness -field=token > "$SERVICE_AUTH_DIR/data-readiness.tmp"

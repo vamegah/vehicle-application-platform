@@ -234,7 +234,7 @@ class ComposeSmoke(unittest.TestCase):
         self.assertTrue(token)
         for path in ("kv/data/platform/redis/broker", "kv/data/platform/postgres/data_readiness",
                      "kv/data/platform/postgres/data_readiness_relay", f"kv/data/tenants/{TENANT_A}/identity/hmac",
-                     f"kv/data/tenants/{TENANT_B}/identity/hmac", "transit/keys/internal-principal"):
+                     f"kv/data/tenants/{TENANT_B}/identity/hmac", "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing"):
             with self.subTest(path=path):
                 self.assertEqual(vault_get(path, token)[0], 200)
         # Task 6.7a: the transit read returns the signer's public keys (the private key never leaves Vault) and nothing else

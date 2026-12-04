@@ -286,12 +286,12 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Property 4: Ambiguous matches withhold publication**
     - **Validates: Requirements 1.8**
 
-  - [ ] 6.7 Implement the Ingestion_Pipeline
+  - [x] 6.7 Implement the Ingestion_Pipeline
     - Store raw records unchanged with source system, tenant, and timestamp; normalize to the canonical schema; write lineage rows; send schema-invalid records to the dead-letter store with errors and continue; make resubmission idempotent with a unique natural-key hash; expose the per-source data quality report (accepted, rejected, ambiguous counts) as a cursor-paginated list.
     - Acceptance: each stored raw record has exactly one normalized record and a lineage row; invalid records do not stop the batch; the quality report counts match the stored data; every new endpoint has an OpenAPI entry.
     - Tests: unit and integration tests for raw preservation, normalization, lineage, dead-lettering with continuation, duplicate submission, and the quality report counts; a tenant A versus tenant B test for every tenant-scoped query.
     - _Requirements: 2.1, 2.2, 2.5, 2.6, 2.7, 2.8, 12.11_
-    - Delivered in two parts (decided by the user on 2026-12-03): 6.7a the pipeline (raw storage, normalization, lineage, dead letters, duplicate and changed resubmission, the `ingestion` status, `POST /ingest/{sourceType}`, `GET /ingestions/{ingestionId}`, the Celery normalization task, and the tenancy and API libraries in the service; migration 0006); 6.7b the cursor-paginated quality report (`GET /quality-reports`, `GET /quality-reports/{sourceSystem}`) and the beat sweep of stuck ingestions. 6.7 is marked done when 6.7b is.
+    - Delivered in two parts (decided by the user on 2026-12-03): 6.7a the pipeline (raw storage, normalization, lineage, dead letters, duplicate and changed resubmission, the `ingestion` status, `POST /ingest/{sourceType}`, `GET /ingestions/{ingestionId}`, the Celery normalization task, and the tenancy and API libraries in the service; migration 0006); 6.7b the cursor-paginated quality report (`GET /quality-reports`, `GET /quality-reports/{sourceSystem}`) and the beat sweep of stuck ingestions. 6.7b counts per source system the sums of the ingestion counts (computed on request, not a refreshed table), and its sweep (every 60 s, migration 0007) re-enqueues ingestions stuck in `accepted` for 60 s or in `processing` for 10 minutes, reading across tenants as the `data_readiness_relay` role.
     - 6.7a: Tests: `tests/test_ingestion_unit.py`, `test_ingestion_pipeline.py`, `test_ingestion_api.py`. An ambiguous outcome cannot arise through the API yet (the source attributes carry no alias identifiers), so the pipeline test drives it with a stub resolver.
 
   - [ ] 6.8 Write property test for normalize/denormalize round trip

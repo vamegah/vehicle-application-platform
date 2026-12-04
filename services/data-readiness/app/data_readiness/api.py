@@ -1,22 +1,26 @@
-"""REST routes of the Ingestion_Pipeline (task 6.7a), exactly as contracts/openapi/data-readiness.yaml defines them:
-POST /api/v1/data-readiness/ingest/{sourceType} (202) and GET /api/v1/data-readiness/ingestions/{ingestionId}. The
+"""REST routes of the Ingestion_Pipeline (task 6.7), exactly as contracts/openapi/data-readiness.yaml defines them:
+POST /api/v1/data-readiness/ingest/{sourceType} (202), GET /api/v1/data-readiness/ingestions/{ingestionId}, and the data
+quality reports GET /api/v1/data-readiness/quality-reports (cursor-paginated) and .../quality-reports/{sourceSystem}. The
 tenant is the one of the verified Internal_Principal (the middleware has already rejected a bare X-Tenant-Id); the
 body is never trusted to name a tenant. Responses use the shared { data, meta } envelope and problem+json."""
 from __future__ import annotations
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Callable
-from autoreliance_api import ApiError, FieldError, ProblemType, envelope
+from autoreliance_api import ApiError, FieldError, ProblemType, envelope, page, parse_page
 from autoreliance_tenancy import context
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from . import pipeline
-from .ingest_schema import MAX_BODY_BYTES, SOURCE_TYPES, parse_batch
+from .ingest_schema import MAX_BODY_BYTES, SOURCE_SYSTEM, SOURCE_TYPES, parse_batch
 from .runtime import Runtime
 LOG = logging.getLogger(__name__)
 INGEST_PATH = "/api/v1/data-readiness/ingest/{source_type}"
 INGESTION_PATH = "/api/v1/data-readiness/ingestions/{ingestion_id}"
+QUALITY_PATH = "/api/v1/data-readiness/quality-reports"
+QUALITY_ONE_PATH = QUALITY_PATH + "/{source_system}"
 INGEST_ROLES = frozenset({"data-engineer"})
 READ_ROLES = frozenset({"data-engineer", "auditor"})
 def principal_with(roles: frozenset):
@@ -69,3 +73,25 @@ def register(app: FastAPI, runtime: Callable[[], Runtime]) -> None:
         if view is None:
             raise ApiError.not_found()
         return envelope(view, principal, principal.trace_id)
+    @app.get(QUALITY_PATH, operation_id="dataReadinessListQualityReports")
+    async def list_quality_reports(request: Request):
+        principal = principal_with(READ_ROLES)
+        resources = runtime()
+        cursors = await run_in_threadpool(resources.cursors)
+        wanted = parse_page(request.query_params, principal, cursors)
+        reports, next_position = await run_in_threadpool(
+            lambda: resources.tenant_db.in_tenant_transaction(
+                principal.tenant_id, lambda conn: pipeline.quality_reports(conn, wanted.position, wanted.limit, datetime.now(timezone.utc))))
+        return page(reports, principal, principal.trace_id, cursors.issue(principal, next_position) if next_position else None)
+    @app.get(QUALITY_ONE_PATH, operation_id="dataReadinessGetQualityReport")
+    async def get_quality_report(source_system: str):
+        principal = principal_with(READ_ROLES)
+        if not SOURCE_SYSTEM.match(source_system):
+            raise ApiError.bad_request("The source system name is not valid.", FieldError("/sourceSystem", "does not match the contract pattern"))
+        resources = runtime()
+        report = await run_in_threadpool(
+            lambda: resources.tenant_db.in_tenant_transaction(
+                principal.tenant_id, lambda conn: pipeline.quality_report(conn, source_system, datetime.now(timezone.utc))))
+        if report is None:
+            raise ApiError.not_found()
+        return envelope(report, principal, principal.trace_id)
