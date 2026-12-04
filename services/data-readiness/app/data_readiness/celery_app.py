@@ -8,10 +8,12 @@ from celery import Celery
 
 TASK_PREFIX = "data_readiness."
 OUTBOX_RELAY_TASK = "data_readiness.outbox_relay"
+SWEEP_TASK = "data_readiness.sweep_ingestions"  # task 6.7b: the beat sweep of ingestions that stopped making progress
 NORMALIZE_TASK = "data_readiness.normalize_ingestion"  # task 6.7a: the API enqueues it, a worker runs it
 # The ingest-and-transform cadence task joins with the task that implements it (decided by the user on 2026-12-02).
 BEAT_SCHEDULE = {
     "outbox-relay": {"task": OUTBOX_RELAY_TASK, "schedule": 2.0, "options": {"expires": 10}},
+    "ingestion-sweep": {"task": SWEEP_TASK, "schedule": 60.0, "options": {"expires": 50}},
 }
 
 

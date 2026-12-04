@@ -8,6 +8,7 @@ import time
 import uuid
 from contextlib import contextmanager
 import psycopg
+from autoreliance_api import CursorCodec
 from autoreliance_tenancy import PrincipalVerifier, StaticKeys
 from autoreliance_tenancy.db import TenantDb
 from autoreliance_tenancy.verifier import ISSUER
@@ -52,7 +53,9 @@ class Signer:
         return f"{signing_input}.{self._b64(self.key.sign(signing_input.encode('ascii')))}"
 def runtime(db: dict, signer: Signer | None = None, enqueue=None) -> Runtime:
     keys = Keys()
-    return Runtime(tenant_db(db), keys, EntityResolver(keys), (signer or Signer()).verifier(), enqueue or (lambda tenant, ingestion: None))
+    codec = CursorCodec({"k1": secrets.token_bytes(32)}, "k1")
+    return Runtime(tenant_db(db), keys, EntityResolver(keys), (signer or Signer()).verifier(), enqueue or (lambda tenant, ingestion: None),
+                   lambda: codec)
 def ingest(rt: Runtime, tenant: str, records: list, source_system: str = SOURCE, source_type: str = "erp") -> dict:
     """Submit a batch and normalize it, as the API and a worker do; return the final Ingestion view."""
     view, pending = rt.tenant_db.in_tenant_transaction(

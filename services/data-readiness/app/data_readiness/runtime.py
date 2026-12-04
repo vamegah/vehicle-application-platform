@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable
 import psycopg
+from autoreliance_api import CursorCodec, codec_from_fields
+from autoreliance_api.cursors import VAULT_PATH as CURSOR_KEY_PATH
 from autoreliance_tenancy import PrincipalVerifier, VaultTransitKeys
 from autoreliance_tenancy.db import TenantDb
 from . import config
@@ -22,6 +24,7 @@ class Runtime:
     resolver: EntityResolver
     verifier: PrincipalVerifier
     enqueue: Callable[[str, str], None]  # (tenant id, ingestion id): ask a worker to normalize the ingestion
+    cursors: Callable[[], CursorCodec]  # the signing codec of list cursors; reads Vault on first use (task 6.7b)
 class LazyKeys:
     """The transit public keys, read from Vault when the first principal arrives."""
     def __init__(self):
@@ -31,6 +34,16 @@ class LazyKeys:
             if self._keys is None:
                 self._keys = VaultTransitKeys(config.vault_client())
         return self._keys.find(kid)
+class LazyCursors:
+    """The cursor signing keys (kv/platform/api/cursor-signing), read from Vault when the first list request arrives and
+    kept for the life of the process, as the API library prescribes."""
+    def __init__(self):
+        self._codec, self._lock = None, threading.Lock()
+    def __call__(self) -> CursorCodec:
+        with self._lock:
+            if self._codec is None:
+                self._codec = codec_from_fields(config.read_kv(config.vault_client(), f"kv/{CURSOR_KEY_PATH}"))
+            return self._codec
 def _database() -> TenantDb:
     credential = config.db_credential(config.DB_PATH_ENV)
     if credential.username != SCHEMA:
@@ -54,4 +67,4 @@ def _celery():
 @lru_cache(maxsize=1)
 def default() -> Runtime:
     keys = VaultIdentityKeys()
-    return Runtime(_database(), keys, EntityResolver(keys), PrincipalVerifier(LazyKeys()), _enqueue)
+    return Runtime(_database(), keys, EntityResolver(keys), PrincipalVerifier(LazyKeys()), _enqueue, LazyCursors())
