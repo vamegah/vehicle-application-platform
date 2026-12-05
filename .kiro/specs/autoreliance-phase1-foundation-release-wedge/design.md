@@ -761,9 +761,9 @@ canonical_vehicle(canonical_id PK, tenant_id, vin_hash, model_year, trim, plant,
 canonical_component_instance(canonical_id PK, tenant_id, part_number, supplier_batch, version)
 canonical_software_artifact(canonical_id PK, tenant_id, ecu, firmware_version, calibration_id, version)
 canonical_configuration_snapshot(canonical_id PK, tenant_id, vehicle_id, ecu_set, firmware_set, region, version)
-raw_record(id PK, tenant_id, source_system, payload_bytes, ingested_at)
+raw_record(id PK, tenant_id, source_system, payload, ingested_at)
 normalized_record(id PK, tenant_id, raw_record_id FK, entity_type, canonical_id, natural_key_hash UNIQUE(tenant_id, source_system, natural_key_hash))
-dead_letter_ingestion(id PK, tenant_id, source_system, payload_bytes, errors, created_at)
+dead_letter_ingestion(id PK, tenant_id, source_system, payload, errors, created_at)
 document_extraction(id PK, tenant_id, canonical_document_id, object_store_uri, content_sha256, extracted_text NULLABLE, text_uri NULLABLE,
                     text_sha256, source_event_id, created_at, UNIQUE(tenant_id, canonical_document_id, content_sha256))
                     -- written by the document.text.extracted consumer; holds no PDF bytes. extracted_text is extracted text, not a PDF

@@ -86,10 +86,10 @@ def test_the_stored_record_preserves_every_mapped_value_but_the_vin(rt, record, 
     source = {"sourceRecordKey": f"FICT-KEY-{system}", "entityType": kind, "attributes": attributes}
     view = ingest(rt, tenant, [source], system)
     assert view["counts"] == {"received": 1, "accepted": 1, "rejected": 0, "ambiguous": 0, "duplicate": 0}, view
-    (fields, outcome, raw) = rows(rt, tenant, f"SELECT n.fields, n.outcome, r.payload_bytes FROM {SCHEMA}.normalized_record n "
+    (fields, outcome, raw) = rows(rt, tenant, f"SELECT n.fields, n.outcome, r.payload FROM {SCHEMA}.normalized_record n "
                                               f"JOIN {SCHEMA}.raw_record r ON r.id = n.raw_record_id WHERE n.source_system = %s", (system,))[0]
     back = denormalize(normalize(kind, attributes))
     vin_names = {name for name in back if name == "vin" or name.endswith(".vin")}
     assert outcome == "resolved"
     assert stored_values(kind, fields) == {name: value for name, value in back.items() if name not in vin_names}
-    assert bytes(raw) == raw_bytes(source) and json.loads(bytes(raw))["attributes"] == attributes, "the VIN is kept in the raw record only"
+    assert raw.encode("utf-8") == raw_bytes(source) and json.loads(raw)["attributes"] == attributes, "the VIN is kept in the raw record only"

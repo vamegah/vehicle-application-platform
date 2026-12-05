@@ -78,12 +78,12 @@ def test_submitting_a_record_more_than_once_yields_exactly_one_normalized_record
         assert len(normalized) == distinct and {n[1] for n in normalized} == set(wanted), "exactly one normalized record per source record"
         assert all(n[5] == "resolved" for n in normalized)
         by_hash = {n[1]: n for n in normalized}
-        raw = group(rt, tenant, f"SELECT id::text, payload_bytes, content_hash FROM {SCHEMA}.raw_record WHERE source_system = %s", (system,))
+        raw = group(rt, tenant, f"SELECT id::text, payload, content_hash FROM {SCHEMA}.raw_record WHERE source_system = %s", (system,))
         lineage = {r[0]: r[1] for r in group(rt, tenant, f"SELECT raw_record_id::text, normalized_record_id::text FROM {SCHEMA}.data_lineage "
                                                          "WHERE source_system = %s", (system,))}
         assert set(lineage) == {r[0] for r in raw}, "every stored raw record has exactly one lineage row"
         for raw_id, payload, _ in raw:
-            body = json.loads(bytes(payload))
+            body = json.loads(payload)
             key = pipeline.natural_key_hash(rt.keys, tenant, body["entityType"], body["sourceRecordKey"])
             assert lineage[raw_id] == by_hash[key][0], "the lineage row points at the one normalized record of the key"
         counts = group(rt, tenant, f"SELECT sum(received)::int, sum(accepted)::int, sum(rejected)::int, sum(ambiguous)::int, sum(duplicate)::int "
@@ -102,7 +102,7 @@ def test_submitting_a_record_more_than_once_yields_exactly_one_normalized_record
             assert [v for _, v in mine] == list(range(1, len(mine) + 1)), "versions only move forward, one event each"
         stored = {n[1]: n for n in normalized}
         for key, record in wanted.items():
-            contents = {r[2] for r in raw if json.loads(bytes(r[1]))["sourceRecordKey"] == record["sourceRecordKey"]}
+            contents = {r[2] for r in raw if json.loads(r[1])["sourceRecordKey"] == record["sourceRecordKey"]}
             assert stored[key][2] in contents, "the normalized record holds the content of a submitted raw record"
         if not plan["changes"]:
             assert all(len([e for e in events if e[0] == c]) == 1 for c in canonical), "identical submissions publish exactly one event"

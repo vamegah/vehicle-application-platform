@@ -65,10 +65,10 @@ def test_the_frame_no_dbc_message_defines_is_rejected_and_summarised_without_byt
     assert response.json()["data"]["counts"] == {"received": 7, "accepted": 4, "rejected": 3, "ambiguous": 0, "duplicate": 0}
     ingestion = response.json()["data"]["ingestionId"]
     dead = rt.tenant_db.in_tenant_transaction(TENANT_A, lambda conn: conn.execute(
-        f"SELECT payload_bytes, errors, record_index FROM {SCHEMA}.dead_letter_ingestion WHERE ingestion_id = %s ORDER BY record_index", (ingestion,)).fetchall())
+        f"SELECT payload, errors, record_index FROM {SCHEMA}.dead_letter_ingestion WHERE ingestion_id = %s ORDER BY record_index", (ingestion,)).fetchall())
     assert len(dead) == 1 and dead[0][2] == 0
     file_id = scalar(rt, TENANT_A, f"SELECT id::text FROM {SCHEMA}.can_log WHERE source_system = %s", (s,))
-    assert json.loads(bytes(dead[0][0])) == {"arbitrationId": 999, "canLogFileId": file_id, "channel": 0, "extended": False, "frames": 3}, \
+    assert json.loads(dead[0][0]) == {"arbitrationId": 999, "canLogFileId": file_id, "channel": 0, "extended": False, "frames": 3}, \
         "one summary for the three frames, with no payload bytes"
     assert dead[0][1] == [{"pointer": "/frames", "message": can_log.UNKNOWN_MESSAGE}]
 def test_the_report_and_status_routes_see_the_upload(client, signer):

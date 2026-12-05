@@ -35,7 +35,7 @@ INGESTION_TABLES = {"ingestion", "data_lineage"}
 # Task 6.10: the CAN log tables.
 CAN_TABLES = {"can_log", "decoded_signal"}
 ALL_TABLES = BASELINE_TABLES | DOMAIN_TABLES | IDENTITY_TABLES | INGESTION_TABLES | CAN_TABLES
-HEAD = "0008_can_logs"
+HEAD = "0009_payload_text"
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 
@@ -221,8 +221,8 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
          (str(uuid.uuid4()), tenant, h("cs"), vehicle, json.dumps(["ECU-1"]), json.dumps(["1.0.0"]))),
         ("ingestion", f"INSERT INTO {s}.ingestion (id, tenant_id, source_type, source_system, received) "
                       "VALUES (%s, %s, 'erp', 'FICTIONAL-ERP', 2)", (ingestion, tenant)),
-        ("raw_record", f"INSERT INTO {s}.raw_record (id, tenant_id, source_system, payload_bytes, ingestion_id, record_index, content_hash) "
-                       "VALUES (%s, %s, 'FICTIONAL-ERP', %s, %s, 0, %s)", (raw, tenant, b'{"fictional": true}', ingestion, h("raw"))),
+        ("raw_record", f"INSERT INTO {s}.raw_record (id, tenant_id, source_system, payload, ingestion_id, record_index, content_hash) "
+                       "VALUES (%s, %s, 'FICTIONAL-ERP', %s, %s, 0, %s)", (raw, tenant, '{"fictional": true}', ingestion, h("raw"))),
         ("normalized_record", f"INSERT INTO {s}.normalized_record (id, tenant_id, raw_record_id, source_system, entity_type, natural_key_hash, "
                               "content_hash, outcome) VALUES (%s, %s, %s, 'FICTIONAL-ERP', 'vehicle', %s, %s, 'ambiguous')",
          (normalized, tenant, raw, h("nk"), h("raw"))),
@@ -233,7 +233,7 @@ def sample_rows(tenant: str) -> list[tuple[str, str, tuple]]:
                            "VALUES (%s, %s, 0, 0, 0.5, 'FictEngine', 'EngineSpeed', 800.0)", (can_log, tenant)),
         ("data_lineage", f"INSERT INTO {s}.data_lineage (raw_record_id, tenant_id, normalized_record_id, source_system) "
                          "VALUES (%s, %s, %s, 'FICTIONAL-ERP')", (raw, tenant, normalized)),
-        ("dead_letter_ingestion", f"INSERT INTO {s}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors, ingestion_id, "
+        ("dead_letter_ingestion", f"INSERT INTO {s}.dead_letter_ingestion (id, tenant_id, source_system, payload, errors, ingestion_id, "
                                   "record_index) VALUES (%s, %s, 'FICTIONAL-ERP', %s, '[\"fictional error\"]'::jsonb, %s, 1)",
          (str(uuid.uuid4()), tenant, b"bad", ingestion)),
         ("document_extraction", f"INSERT INTO {s}.document_extraction (id, tenant_id, canonical_document_id, object_store_uri, content_sha256, "
@@ -298,3 +298,12 @@ def test_document_extraction_holds_text_or_a_text_uri_and_no_pdf_bytes(migrated)
             conn.execute("INSERT INTO data_readiness.document_extraction (id, tenant_id, canonical_document_id, object_store_uri, "
                          "content_sha256, text_sha256, source_event_id) VALUES (%s, %s, %s, 's3://x', %s, %s, %s)",
                          (str(uuid.uuid4()), TENANT_A, str(uuid.uuid4()), H, H, str(uuid.uuid4())))
+
+def test_no_column_in_the_schema_is_bytea_and_no_large_object_is_used(migrated):
+    with connect(migrated, SCHEMA) as conn:
+        columns = conn.execute(
+            "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = %s AND "
+            "(data_type = 'bytea' OR udt_name IN ('bytea', 'oid', 'lo'))", (SCHEMA,)).fetchall()
+        large_objects = conn.execute("SELECT count(*) FROM pg_largeobject_metadata").fetchone()[0]
+    assert columns == [], f"PostgreSQL holds no document bytes (ADR-012): {columns}"
+    assert large_objects == 0

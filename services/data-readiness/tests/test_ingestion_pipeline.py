@@ -32,12 +32,12 @@ def test_every_entity_type_is_stored_raw_normalized_and_linked(rt):
     view = ingest(rt, TENANT_A, records, s)
     assert view["status"] == "completed" and view["completedAt"] and view["sourceType"] == "erp" and view["sourceSystem"] == s
     assert counts(view) == {"received": 4, "accepted": 4, "rejected": 0, "ambiguous": 0, "duplicate": 0}
-    raw = rows(rt, TENANT_A, f"SELECT payload_bytes, record_index, content_hash, source_system, ingested_at FROM {SCHEMA}.raw_record "
+    raw = rows(rt, TENANT_A, f"SELECT payload, record_index, content_hash, source_system, ingested_at FROM {SCHEMA}.raw_record "
                              "WHERE ingestion_id = %s ORDER BY record_index", (view["ingestionId"],))
     assert len(raw) == 4
     for (payload, index, content, source, ingested_at), record in zip(raw, records):
-        assert json.loads(bytes(payload)) == record, "the record is stored with every value unchanged"
-        assert bytes(payload) == raw_bytes(record) and content == hash_of(record) and source == s and ingested_at is not None
+        assert json.loads(payload) == record, "the record is stored with every value unchanged"
+        assert payload.encode("utf-8") == raw_bytes(record) and content == hash_of(record) and source == s and ingested_at is not None
     for table, column in (("raw_record", "id"), ("normalized_record", "id")):
         assert scalar(rt, TENANT_A, f"SELECT count(*) FROM {SCHEMA}.{table} WHERE source_system = %s", (s,)) == 4
     assert scalar(rt, TENANT_A, f"SELECT count(*) FROM {SCHEMA}.data_lineage WHERE source_system = %s", (s,)) == 4
@@ -76,11 +76,11 @@ def test_invalid_records_are_dead_lettered_and_the_batch_continues(rt):
     view = ingest(rt, TENANT_A, records, s)
     assert view["status"] == "completed"
     assert counts(view) == {"received": 7, "accepted": 2, "rejected": 5, "ambiguous": 0, "duplicate": 0}
-    dead = rows(rt, TENANT_A, f"SELECT record_index, payload_bytes, errors FROM {SCHEMA}.dead_letter_ingestion WHERE ingestion_id = %s "
+    dead = rows(rt, TENANT_A, f"SELECT record_index, payload, errors FROM {SCHEMA}.dead_letter_ingestion WHERE ingestion_id = %s "
                               "ORDER BY record_index", (view["ingestionId"],))
     assert [d[0] for d in dead] == [0, 2, 3, 5, 6]
     for (index, payload, errors), record in zip(dead, [bad[0], bad[1], bad[2], bad[3], bad[4]]):
-        assert json.loads(bytes(payload)) == record, "the dead-lettered record is kept as received"
+        assert json.loads(payload) == record, "the dead-lettered record is kept as received"
         assert errors and all(set(e) == {"pointer", "message"} for e in errors)
         assert SECRET not in json.dumps(errors), "an error names the field, never the value"
     assert scalar(rt, TENANT_A, f"SELECT count(*) FROM {SCHEMA}.normalized_record WHERE source_system = %s", (s,)) == 2
