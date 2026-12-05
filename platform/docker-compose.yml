@@ -85,6 +85,39 @@ services:
       start_period: 15s
     mem_limit: 1g
 
+  # Task 6.11: the broker does not create topics (KAFKA_AUTO_CREATE_TOPICS_ENABLE is false), so this one-shot job creates every
+  # contract topic from platform/kafka/topics.txt (kept equal to contracts/asyncapi by contracts/tests/test_kafka_topics.py).
+  # It is idempotent (--if-not-exists); services that produce or consume wait for it.
+  kafka-init:
+    image: apache/kafka:3.9.2@sha256:05b4616e0702ef2729327705d54ad6b50ea70b271c4b730fabd2320789fb7b02
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        tr -d '\r' < /topics.txt | grep -v '^#' | grep -v '^$' > /tmp/topics
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list > /tmp/existing
+        rm -f /tmp/failed
+        create() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1 > "/tmp/out.$$1" 2>&1 || { cat "/tmp/out.$$1"; touch /tmp/failed; }
+        }
+        running=0
+        while read -r topic partitions; do
+          grep -qx "$$topic" /tmp/existing && continue
+          create "$$topic" "$$partitions" &
+          running=$$((running + 1))
+          if [ "$$running" -ge 4 ]; then wait; running=0; fi
+        done < /tmp/topics
+        wait
+        [ ! -e /tmp/failed ]
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms32m -Xmx96m"
+    volumes:
+      - ./kafka/topics.txt:/topics.txt:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    mem_limit: 768m
   neo4j:
     profiles: [infra, all]
     image: neo4j:5.26.34-community@sha256:2c48628bc28c68d7e2787f76262dfc9d7c21a8f7f290e30da901c489aa7fe50d
@@ -288,6 +321,28 @@ services:
   # ----------------------------------------------------------------------------- deployables (task 1.6, ADR-005)
   # data-platform: data-readiness (Python) and legacy-integration (Java). The data-readiness consumer, worker, and
   # beat workloads join with tasks 6.1 and 6.12; the Kustomize base already defines them.
+  # Task 6.11: applies the Alembic migrations of data-readiness (as the data_readiness role, credential from Vault) before the API,
+  # the worker, and the beat start. Idempotent: a second run changes nothing.
+  data-readiness-migrate:
+    profiles: [data-platform, all]
+    image: autoreliance/data-readiness-migrate:dev
+    build:
+      context: ..
+      dockerfile: platform/deployables/data-platform/Dockerfile.data-readiness
+    command: ["python", "-m", "app.data_readiness.migrate"]
+    environment:
+      AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness
+      VAULT_ADDR: http://vault:8200
+      AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
+    volumes:
+      - vault-tokens:/vault-token:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+    restart: "no"
+    mem_limit: 256m
   data-readiness-api:
     profiles: [data-platform, all]
     image: autoreliance/data-readiness-api:dev
@@ -313,10 +368,14 @@ services:
       retries: 30
       start_period: 5s
     depends_on:
+      data-readiness-migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       vault-init:
@@ -349,10 +408,14 @@ services:
       retries: 30
       start_period: 15s
     depends_on:
+      data-readiness-migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       vault-init:
@@ -379,10 +442,14 @@ services:
       retries: 30
       start_period: 10s
     depends_on:
+      data-readiness-migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       vault-init:
@@ -410,6 +477,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
     mem_limit: 768m
@@ -439,6 +508,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
     mem_limit: 1g
@@ -466,6 +537,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
     mem_limit: 768m
@@ -489,6 +562,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
     mem_limit: 256m
@@ -515,6 +590,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
     mem_limit: 768m
@@ -541,6 +618,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
     mem_limit: 768m

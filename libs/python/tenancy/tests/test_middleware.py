@@ -54,7 +54,12 @@ def problem(r, status):
     assert r.status_code == status
     assert r.headers["content-type"] == "application/problem+json"
     assert r.json()["status"] == status
-    return r.json()
+    # The Problem schema of contracts/openapi/common/components.yaml requires a type URI and a correlationId (task 6.11).
+    body = r.json()
+    assert body["type"] == "https://errors.autoreliance.example/" + ("unauthorized" if status == 401 else "forbidden")
+    assert body["title"] == ("Unauthorized" if status == 401 else "Forbidden") and body["correlationId"]
+    assert str(uuid.UUID(body["correlationId"])) == body["correlationId"]
+    return body
 
 
 def test_the_health_probe_needs_no_principal(setup):
