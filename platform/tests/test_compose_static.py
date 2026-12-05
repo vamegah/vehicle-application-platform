@@ -23,12 +23,13 @@ INIT_ENV = PLATFORM / "scripts" / "init-env.py"
 PINNED_IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 SECRET_NAMES = re.compile(r"(?i)(password|secret|token)")
-ONE_SHOT = {"vault-init", "garage-bootstrap"}
-CORE = {"postgres", "kafka", "vault", "vault-init"}
+ONE_SHOT = {"vault-init", "garage-bootstrap", "kafka-init", "data-readiness-migrate"}  # kafka-init and data-readiness-migrate: task 6.11
+CORE = {"postgres", "kafka", "kafka-init", "vault", "vault-init"}
 SUPPORTING = {"neo4j", "redis", "garage", "garage-bootstrap", "otel-collector", "prometheus", "grafana"}
 # Deployable services (task 1.6) -> profile; images are built locally from platform/deployables/.
 DEPLOYABLES = {
     "data-readiness-api": "data-platform", "data-readiness-worker": "data-platform", "data-readiness-beat": "data-platform",
+    "data-readiness-migrate": "data-platform",
     "legacy-integration": "data-platform", "integration-config": "integration-config",
     "release-assurance": "release-assurance", "release-assurance-sidecar": "release-assurance", "api-gateway": "api-gateway",
     "audit-sink": "audit-sink", "web": "web",
@@ -120,7 +121,7 @@ class Services(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertIn(f"    profiles: [{profile}, all]\n", self.svc[name])
                 deps = set(re.findall(r"(?m)^      ([a-z0-9-]+):\n        condition:", self.svc[name]))
-                allowed = CORE | ({"redis"} if name in CELERY else set())
+                allowed = CORE | ({"redis", "data-readiness-migrate"} if name in CELERY else set())
                 self.assertTrue(deps <= allowed, f"{name} depends on {deps - allowed}")
 
     def test_deployables_are_built_from_platform_deployables_with_a_local_tag(self):
@@ -132,7 +133,10 @@ class Services(unittest.TestCase):
                 dockerfile = re.search(r"dockerfile: (\S+)", block).group(1)
                 self.assertTrue(dockerfile.startswith("platform/deployables/"), dockerfile)
                 self.assertTrue((REPO / dockerfile).is_file(), dockerfile)
-                self.assertIn("healthcheck:", block)
+                if name not in ONE_SHOT:  # a one-shot job exits and has no health check
+                    self.assertIn("healthcheck:", block)
+                else:
+                    self.assertIn('    restart: "no"\n', block)
 
     def test_every_dockerfile_base_image_is_pinned_and_in_the_ledger(self):
         self.assertGreaterEqual(len(DOCKERFILES), 8)

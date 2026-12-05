@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from dataclasses import dataclass
 from typing import Callable
 
@@ -23,6 +24,7 @@ from .principal import OperatorPrincipal, TenantPrincipal
 from .verifier import PrincipalVerificationError, PrincipalVerifier
 
 TENANT_HEADER = "x-tenant-id"
+PROBLEM_BASE = "https://errors.autoreliance.example/"  # the same type URIs as autoreliance_api.problems.BASE
 _ADMIN = re.compile(r"^/admin/v[0-9]+/[a-z][a-z0-9-]*/([^/]+)(?:/.*)?$")
 
 
@@ -103,8 +105,10 @@ class PrincipalMiddleware:
         if scope["type"] != "http":
             await send({"type": "websocket.close", "code": 1008})
             return
-        body = json.dumps({"type": "about:blank", "title": "Unauthorized" if status == 401 else "Forbidden", "status": status,
-                           "detail": rejection.reason}).encode("utf-8")
+        # The Problem schema of contracts/openapi/common/components.yaml: a type URI and a correlationId are required.
+        body = json.dumps({"type": PROBLEM_BASE + ("unauthorized" if status == 401 else "forbidden"),
+                           "title": "Unauthorized" if status == 401 else "Forbidden", "status": status,
+                           "detail": rejection.reason, "correlationId": str(uuid.uuid4())}).encode("utf-8")
         headers = [(b"content-type", b"application/problem+json"), (b"content-length", str(len(body)).encode())]
         if status == 401:
             headers.append((b"www-authenticate", b"Bearer"))

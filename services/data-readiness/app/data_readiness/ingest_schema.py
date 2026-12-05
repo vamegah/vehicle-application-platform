@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 MAX_BODY_BYTES = 5 * 1024 * 1024
 MAX_RECORDS = 1000
 SOURCE_TYPES = ("erp", "mes", "plm", "legacy-db", "can-log")
-SOURCE_SYSTEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SOURCE_SYSTEM = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")  # \Z, not $: the contract pattern is ECMA 262, where $ ignores a final newline
 ENTITY_TYPES = ("vehicle", "component-instance", "software-artifact", "configuration-snapshot")
 MAX_POINTER_SEGMENT = 64
 class SourceRecordModel(BaseModel):

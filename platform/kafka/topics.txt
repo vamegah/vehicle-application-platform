@@ -1,0 +1,30 @@
+# Kafka topics created by the kafka-init job of platform/docker-compose.yml (task 6.11): `<topic> <partitions>`, replication factor 1 (local).
+# One line per channel of contracts/asyncapi (contracts/tests/test_kafka_topics.py keeps the two equal). Dead-letter topics have 3 partitions.
+audit.event.recorded 12
+config.validation.completed 12
+configuration.risk.scored 12
+dependency.impact.computed 12
+dlt.audit-sink 3
+dlt.configuration-assurance-identity 3
+dlt.configuration-assurance-impact 3
+dlt.data-readiness-document 3
+dlt.data-readiness-erp-masterdata 3
+dlt.data-readiness-erp-purchaseorder 3
+dlt.data-readiness-mes-quality 3
+dlt.data-readiness-mes-workorder 3
+dlt.integration-intelligence-change 3
+dlt.integration-intelligence-identity 3
+dlt.integration-intelligence-impact 3
+dlt.legacy-integration-extraction 3
+dlt.release-assurance-evidence 3
+document.text.extracted 12
+erp.masterdata.changed 12
+erp.purchaseorder.updated 12
+firmware.change.committed 12
+integration.risk.scored 12
+mes.quality.inspection.recorded 12
+mes.workorder.reported 12
+release.evidence.gap.detected 12
+release.risk.scored 12
+test.result.recorded 12
+vehicle.identity.resolved 12

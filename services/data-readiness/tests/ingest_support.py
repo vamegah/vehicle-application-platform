@@ -47,8 +47,8 @@ class Signer:
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
     def token(self, tenant: str, roles=("data-engineer",), audience: str = "data-readiness", **claims) -> str:
         now = int(time.time())
-        body = {"iss": ISSUER, "aud": audience, "sub": f"fictional-user-{uuid.uuid4()}", "roles": list(roles), "tenantId": tenant,
-                "traceId": TRACE_ID, "iat": now, "exp": now + 120, **claims}
+        body = {"iss": ISSUER, "aud": audience, "sub": f"fictional-user-{uuid.uuid4()}", "roles": list(roles),
+                **({"tenantId": tenant} if tenant is not None else {}), "traceId": TRACE_ID, "iat": now, "exp": now + 120, **claims}
         signing_input = f"{self._b64(json.dumps({'alg': 'EdDSA', 'typ': 'JWT', 'kid': self.kid}).encode())}.{self._b64(json.dumps(body).encode())}"
         return f"{signing_input}.{self._b64(self.key.sign(signing_input.encode('ascii')))}"
 def runtime(db: dict, signer: Signer | None = None, enqueue=None) -> Runtime:

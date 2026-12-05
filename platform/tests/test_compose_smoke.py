@@ -10,9 +10,11 @@ S3 checks use raw boto3 requests (no platform adapter) with the when-required ch
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -29,7 +31,7 @@ TENANT_A = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 TENANT_B = "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 RAW, TEXT = "autoreliance-raw-dev", "autoreliance-text-dev"
 INFRA = {"postgres", "kafka", "neo4j", "redis", "garage", "vault", "otel-collector", "prometheus", "grafana"}
-CORE = {"postgres", "kafka", "vault", "vault-init"}
+CORE = {"postgres", "kafka", "kafka-init", "vault", "vault-init"}
 # Deployables (task 1.6, ADR-005): profile -> services, and each service's contracted routes on its host port.
 DEPLOYABLE_GROUPS = {
     "data-platform": ["data-readiness-api", "data-readiness-worker", "data-readiness-beat", "legacy-integration"],
@@ -52,7 +54,7 @@ ROUTES = {
 }
 LONG_RUNNING = INFRA | DEPLOYABLE_SERVICES
 WITH_HEALTHCHECK = LONG_RUNNING - {"otel-collector"}
-ONE_SHOT = {"vault-init", "garage-bootstrap"}
+ONE_SHOT = {"vault-init", "garage-bootstrap", "kafka-init", "data-readiness-migrate"}  # kafka-init and data-readiness-migrate: task 6.11
 VAULT = "http://127.0.0.1:8200"
 SECRET_PATTERNS = {
     "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
@@ -115,6 +117,40 @@ def wait_for_stack(timeout: float = 600) -> None:
         time.sleep(3)
     raise AssertionError(f"stack not healthy within {timeout}s: " +
                          json.dumps({k: [v.get('State'), v.get('Health'), v.get('ExitCode')] for k, v in last.items()}))
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+def gateway_token(root_token: str, tenant: str, roles=("data-engineer",), audience: str = "data-readiness") -> str:
+    """An Internal_Principal signed like the gateway does it: Vault transit signs the JWS signing input with the Ed25519 key."""
+    version = vault_get("transit/keys/internal-principal", root_token)[1]["data"]["latest_version"]
+    header = {"alg": "EdDSA", "typ": "JWT", "kid": f"internal-principal:{version}"}
+    now = int(time.time())
+    claims = {"iss": "autoreliance-gateway", "aud": audience, "sub": "fictional-smoke-user", "roles": list(roles), "tenantId": tenant,
+              "traceId": uuid.uuid4().hex, "iat": now, "exp": now + 240}
+    signing_input = f"{b64url(json.dumps(header).encode())}.{b64url(json.dumps(claims).encode())}"
+    request = urllib.request.Request(f"{VAULT}/v1/transit/sign/internal-principal", method="POST", headers={"X-Vault-Token": root_token},
+                                     data=json.dumps({"input": base64.b64encode(signing_input.encode("ascii")).decode()}).encode())
+    with urllib.request.urlopen(request, timeout=10) as response:
+        signature = json.loads(response.read())["data"]["signature"]
+    return f"{signing_input}.{b64url(base64.b64decode(signature.rsplit(':', 1)[1]))}"
+def data_readiness(method: str, path: str, bearer: str, body: dict | None = None) -> tuple[int, dict]:
+    request = urllib.request.Request(f"http://127.0.0.1:8100{path}", method=method, headers={"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"},
+                                     data=None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read() or b"{}")
+def identity_events(marker: str) -> list[tuple[str, dict]]:
+    """The vehicle.identity.resolved messages (key, event) of the whole topic whose vehicle trim is `marker`."""
+    proc = compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-consumer.sh", "--bootstrap-server", "kafka:9092", "--topic",
+                   "vehicle.identity.resolved", "--from-beginning", "--timeout-ms", "8000", "--property", "print.key=true", check=False)
+    found = []
+    for line in proc.stdout.splitlines():
+        if marker in line and "\t" in line:
+            key, value = line.split("\t", 1)
+            found.append((key, json.loads(value)))
+    return found
 
 
 def vault_get(path: str, token: str) -> tuple[int, dict]:
@@ -316,7 +352,7 @@ class ComposeSmoke(unittest.TestCase):
     def test_12_init_jobs_are_idempotent(self):
         from botocore.exceptions import ClientError
 
-        for job in ("vault-init", "garage-bootstrap"):
+        for job in ("vault-init", "garage-bootstrap", "kafka-init", "data-readiness-migrate"):
             with self.subTest(job=job):
                 proc = compose("run", "--rm", "--no-deps", job, check=False)
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -324,6 +360,65 @@ class ComposeSmoke(unittest.TestCase):
         self.assertEqual(set(re.findall(r"\bautoreliance-[a-z0-9-]+\b", out)), {RAW, TEXT})
         with self.assertRaises(ClientError):
             self.dr.put_object(Bucket=TEXT, Key=f"{TENANT_A}/text/documents/x/{uuid.uuid4().hex}.txt", Body=b"x")
+
+    # --------------------------------------------------------------------------------------- Kafka topics and data-readiness independence (task 6.11)
+
+    def test_23_kafka_init_created_every_contract_topic_with_its_partitions(self):
+        wanted = {}
+        for line in (PLATFORM / "kafka" / "topics.txt").read_text(encoding="utf-8").splitlines():
+            if line.strip() and not line.startswith("#"):
+                name, partitions = line.split()
+                wanted[name] = int(partitions)
+        self.assertEqual(service_states()["kafka-init"]["State"], "exited")
+        listed = set(compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list").stdout.split())
+        self.assertEqual(sorted(set(wanted) - listed), [], "contract topics the broker lacks")
+        described = compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--describe",
+                            "--topic", "vehicle.identity.resolved").stdout
+        self.assertIn(f"PartitionCount: {wanted['vehicle.identity.resolved']}", described)
+
+    def ingest_to_kafka_while_stopped(self, stopped: set[str]):
+        """Ingest through the data-readiness API and read the identity event from Kafka while `stopped` deployables are down."""
+        root = self.env["VAULT_DEV_ROOT_TOKEN"]
+        try:
+            compose("stop", *sorted(stopped))
+            states = service_states()
+            self.assertEqual({s for s in stopped if states[s].get("State") == "running"}, set())
+            for service in ("data-readiness-api", "data-readiness-worker", "data-readiness-beat"):
+                self.assertEqual(states[service].get("State"), "running", f"{service} must stay up")
+            marker = f"FICT-TRIM-{uuid.uuid4().hex[:10].upper()}"
+            vin = "".join(secrets.choice("ABCDEFGHJKLMNPRSTUVWXYZ0123456789") for _ in range(17))
+            bearer = gateway_token(root, TENANT_A)
+            record = {"sourceRecordKey": f"FICT-KEY-{marker}", "entityType": "vehicle",
+                      "attributes": {"vin": vin, "modelYear": 2027, "trim": marker, "plant": "FICTIONAL-PLANT", "buildDate": "2026-11-02"}}
+            status, body = data_readiness("POST", "/api/v1/data-readiness/ingest/erp", bearer, {"sourceSystem": f"FICT-SMOKE-{marker}", "records": [record]})
+            self.assertEqual(status, 202, body)
+            self.assertEqual(body["meta"]["tenantId"], TENANT_A)
+            ingestion = body["data"]["ingestionId"]
+            deadline = time.monotonic() + 120
+            while True:  # the Celery worker normalizes it
+                status, body = data_readiness("GET", f"/api/v1/data-readiness/ingestions/{ingestion}", bearer)
+                if body.get("data", {}).get("status") in ("completed", "failed") or time.monotonic() > deadline:
+                    break
+                time.sleep(2)
+            self.assertEqual((status, body["data"]["status"], body["data"]["counts"]["accepted"]), (200, "completed", 1), body)
+            events, deadline = [], time.monotonic() + 150
+            while not events and time.monotonic() < deadline:  # the beat schedules the outbox relay every two seconds
+                events = identity_events(marker)
+            self.assertEqual(len(events), 1, "exactly one identity event reached Kafka")
+            key, event = events[0]
+            self.assertEqual((event["tenantId"], event["eventType"], event["payload"]["entityType"], event["payload"]["change"],
+                              event["payload"]["entityVersion"]), (TENANT_A, "vehicle.identity.resolved", "vehicle", "created", 1))
+            self.assertEqual(key, f"{TENANT_A}:{event['payload']['canonicalId']}")
+            self.assertNotIn(vin, json.dumps(event), "no raw VIN is published")
+        finally:
+            compose("up", "-d")
+            wait_for_stack()
+
+    def test_24_data_readiness_ingests_to_kafka_with_every_other_deployable_stopped(self):
+        self.ingest_to_kafka_while_stopped(DEPLOYABLE_SERVICES - {"data-readiness-api", "data-readiness-worker", "data-readiness-beat"})
+
+    def test_25_data_readiness_ingests_to_kafka_with_only_legacy_integration_stopped(self):
+        self.ingest_to_kafka_while_stopped({"legacy-integration"})
 
     # --------------------------------------------------------------------------------------- PostgreSQL (task 1.3)
 
@@ -395,7 +490,7 @@ class ComposeSmoke(unittest.TestCase):
             with self.subTest(profile=profile):
                 proc = compose("config", "--services", env={"COMPOSE_PROFILES": profile})
                 # Task 6.1: data-platform also starts the one local Redis, the broker of the Celery worker and beat.
-                expected = CORE | set(services) | ({"redis"} if profile == "data-platform" else set())
+                expected = CORE | set(services) | ({"redis", "data-readiness-migrate"} if profile == "data-platform" else set())
                 self.assertEqual(set(proc.stdout.split()), expected)
 
     def test_20_each_deployable_stays_healthy_while_the_others_are_stopped(self):
