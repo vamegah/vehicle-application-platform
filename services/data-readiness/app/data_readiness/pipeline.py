@@ -69,9 +69,9 @@ def submit(conn: psycopg.Connection, keys: IdentityKeys, tenant: str, source_typ
         payload = raw_bytes(record)
         errors = validate_record(record)
         if errors:
-            conn.execute(f"INSERT INTO {SCHEMA}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors, ingestion_id, "
+            conn.execute(f"INSERT INTO {SCHEMA}.dead_letter_ingestion (id, tenant_id, source_system, payload, errors, ingestion_id, "
                          "record_index) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                         (str(uuid.uuid4()), tenant, batch.source_system, payload, Jsonb(errors), ingestion_id, index))
+                         (str(uuid.uuid4()), tenant, batch.source_system, payload.decode("utf-8"), Jsonb(errors), ingestion_id, index))
             rejected += 1
             continue
         content = hashlib.sha256(payload).hexdigest()
@@ -85,9 +85,9 @@ def submit(conn: psycopg.Connection, keys: IdentityKeys, tenant: str, source_typ
         if known == content:
             duplicate += 1
             continue
-        conn.execute(f"INSERT INTO {SCHEMA}.raw_record (id, tenant_id, source_system, payload_bytes, ingestion_id, record_index, "
+        conn.execute(f"INSERT INTO {SCHEMA}.raw_record (id, tenant_id, source_system, payload, ingestion_id, record_index, "
                      "content_hash) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                     (str(uuid.uuid4()), tenant, batch.source_system, payload, ingestion_id, index, content))
+                     (str(uuid.uuid4()), tenant, batch.source_system, payload.decode("utf-8"), ingestion_id, index, content))
         pending += 1
     done = "status = 'completed', completed_at = now()," if pending == 0 else ""
     conn.execute(f"UPDATE {SCHEMA}.ingestion SET {done} rejected = %s, duplicate = %s WHERE id = %s", (rejected, duplicate, ingestion_id))
@@ -114,12 +114,12 @@ def fail(conn: psycopg.Connection, ingestion_id: str) -> None:
                  "AND status IN ('accepted', 'processing')", (ingestion_id,))
 def normalize_one(conn: psycopg.Connection, resolver: EntityResolver, keys: IdentityKeys, tenant: str, raw_id: str) -> str:
     """Normalize one stored raw record; return its outcome: resolved, ambiguous, rejected, duplicate, or skipped."""
-    raw = conn.execute(f"SELECT ingestion_id::text, record_index, source_system, payload_bytes, content_hash FROM {SCHEMA}.raw_record "
+    raw = conn.execute(f"SELECT ingestion_id::text, record_index, source_system, payload, content_hash FROM {SCHEMA}.raw_record "
                        "WHERE id = %s FOR UPDATE", (raw_id,)).fetchone()
     if raw is None or conn.execute(f"SELECT 1 FROM {SCHEMA}.data_lineage WHERE raw_record_id = %s", (raw_id,)).fetchone():
         return "skipped"
     ingestion_id, index, source_system, payload, content = raw
-    record = json.loads(bytes(payload).decode("utf-8"))
+    record = json.loads(payload)
     nk = natural_key_hash(keys, tenant, record["entityType"], record["sourceRecordKey"])
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (_lock_id(nk),))
     existing = conn.execute(f"SELECT id::text, content_hash FROM {SCHEMA}.normalized_record WHERE tenant_id = %s AND source_system = %s "
@@ -150,7 +150,7 @@ def normalize_one(conn: psycopg.Connection, resolver: EntityResolver, keys: Iden
             "fields = EXCLUDED.fields, updated_at = now()",
             (normalized_id, tenant, raw_id, source_system, record["entityType"], canonical_id, nk, content, outcome, Jsonb(fields)))
         if outcome == "rejected":
-            conn.execute(f"INSERT INTO {SCHEMA}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors, "
+            conn.execute(f"INSERT INTO {SCHEMA}.dead_letter_ingestion (id, tenant_id, source_system, payload, errors, "
                          "ingestion_id, record_index) VALUES (%s, %s, %s, %s, %s, %s, %s)",
                          (str(uuid.uuid4()), tenant, source_system, payload, Jsonb(errors), ingestion_id, index))
     conn.execute(f"INSERT INTO {SCHEMA}.data_lineage (tenant_id, raw_record_id, normalized_record_id, source_system) VALUES (%s, %s, %s, %s)",

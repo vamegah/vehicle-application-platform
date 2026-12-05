@@ -151,8 +151,8 @@ def store(conn: psycopg.Connection, tenant: str, source_system: str, mdf_sha256:
             (tenant, fid, list(range(start, start + len(chunk))), *(list(c) for c in columns)))
     for index, ((channel, frame_id, extended, reason), frames) in enumerate(sorted(decoded.rejected.items(), key=str)):
         summary = json.dumps({"canLogFileId": fid, "channel": channel, "arbitrationId": frame_id, "extended": extended, "frames": frames},
-                             sort_keys=True).encode("utf-8")
-        conn.execute(f"INSERT INTO {SCHEMA}.dead_letter_ingestion (id, tenant_id, source_system, payload_bytes, errors, ingestion_id, "
+                             sort_keys=True)
+        conn.execute(f"INSERT INTO {SCHEMA}.dead_letter_ingestion (id, tenant_id, source_system, payload, errors, ingestion_id, "
                      "record_index) VALUES (%s, %s, %s, %s, %s, %s, %s)",
                      (str(uuid.uuid4()), tenant, source_system, summary, Jsonb([{"pointer": "/frames", "message": reason}]), ingestion, index))
     return get_ingestion(conn, ingestion)

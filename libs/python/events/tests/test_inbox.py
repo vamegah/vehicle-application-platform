@@ -17,7 +17,7 @@ from confluent_kafka.admin import AdminClient, NewTopic
 from testcontainers.core.container import DockerContainer
 
 from autoreliance_events import TraceContext, inject_trace
-from autoreliance_events.inbox import (FailureKind, InboxConsumer, Kind, Settings, TRACE_EVENT_ID, TRACE_ORIGIN,
+from autoreliance_events.inbox import (FailureKind, HandlerFailure, InboxConsumer, Kind, Settings, TRACE_EVENT_ID, TRACE_ORIGIN,
                                        consumer_config, dead_letter_errors, dead_letter_topic, subscribed_topics)
 from autoreliance_events.outbox import producer_config, write
 from autoreliance_events.trace import valid_traceparent
@@ -533,3 +533,90 @@ def test_the_subscription_helper_returns_the_topics_the_group_actually_consumes(
         consumer.close()
     with pytest.raises(TimeoutError):
         subscribed_topics(admin, group, 1)
+
+# ---------------------------------------------------------------------- handler failures that name their outcome (task 6.12)
+class FailingHandler(ProbeHandler):
+    """Writes its probe state, then raises the given HandlerFailure on its first `times` calls."""
+    def __init__(self, failure: HandlerFailure, times: int = 10**6):
+        super().__init__()
+        self.failure, self.times = failure, times
+    def __call__(self, conn, e):
+        super().__call__(conn, e)
+        if self.calls <= self.times:
+            raise self.failure
+def test_a_handler_failure_that_will_not_retry_is_dead_lettered_at_once_with_its_kind_reason_and_audit(db, kafka, admin, producer):
+    topic, group = lane(admin)
+    e = event()
+    send_event(producer, topic, e, TraceContext(TRACEPARENT))
+    handler = FailingHandler(HandlerFailure("bucket-is-not-the-tenants", FailureKind.TENANT_MISMATCH, retry=False,
+                                            audit_action="event.storage-boundary", details={"check": "bucket"}))
+    ic, consumer = inbox(db, kafka, producer, topic, group, handler, {TENANT})
+    try:
+        [o] = drain(ic, 1)
+    finally:
+        consumer.close()
+    assert (o.kind, o.failure_kind, o.attempts) == (Kind.DEAD_LETTERED, FailureKind.TENANT_MISMATCH, 1)
+    assert handler.calls == 1, "no retry"
+    assert (probes(db, TENANT, e["eventId"]), inbox_rows(db, TENANT, e["eventId"])) == (0, 0), "the attempt rolled back and left no inbox row"
+    assert committed(admin, kafka, topic, group) == 1
+    dl = only_dead_letter(kafka, topic, group)
+    assert (dl["failureKind"], dl["failureReason"], dl["attempts"]) == ("tenant-mismatch", "bucket-is-not-the-tenants", 1)
+    [audit] = audit_payloads(db, TENANT, e["eventId"])
+    assert audit["action"] == "event.storage-boundary" and audit["result"] == "denied" and audit["sourceContext"] == "data-readiness"
+    assert audit["details"]["reason"] == "bucket-is-not-the-tenants" and audit["details"]["check"] == "bucket"
+    assert audit["details"]["consumerGroup"] == group and audit["traceId"] == TRACEPARENT[3:35]
+def test_a_retryable_handler_failure_is_retried_then_dead_lettered_with_its_reason_and_audit(db, kafka, admin, producer):
+    topic, group = lane(admin)
+    e = event()
+    send_event(producer, topic, e, TraceContext(TRACEPARENT))
+    handler = FailingHandler(HandlerFailure("storage-access-denied", audit_action="event.storage-access-denied"))
+    ic, consumer = inbox(db, kafka, producer, topic, group, handler, {TENANT})
+    try:
+        [o] = drain(ic, 1)
+    finally:
+        consumer.close()
+    assert (o.kind, o.failure_kind, o.attempts, handler.calls) == (Kind.DEAD_LETTERED, FailureKind.PROCESSING_FAILED, 3, 3)
+    dl = only_dead_letter(kafka, topic, group)
+    assert (dl["failureKind"], dl["failureReason"], dl["attempts"]) == ("processing-failed", "storage-access-denied", 3)
+    assert [a["action"] for a in audit_payloads(db, TENANT, e["eventId"])] == ["event.storage-access-denied"]
+    assert probes(db, TENANT, e["eventId"]) == 0
+def test_a_retryable_handler_failure_without_an_audit_action_writes_no_audit_event(db, kafka, admin, producer):
+    topic, group = lane(admin)
+    e = event()
+    send_event(producer, topic, e)
+    ic, consumer = inbox(db, kafka, producer, topic, group, FailingHandler(HandlerFailure("storage-unavailable")), {TENANT})
+    try:
+        [o] = drain(ic, 1)
+    finally:
+        consumer.close()
+    assert o.kind is Kind.DEAD_LETTERED
+    assert only_dead_letter(kafka, topic, group)["failureReason"] == "storage-unavailable"
+    assert audit_payloads(db, TENANT, e["eventId"]) == []
+def test_a_retryable_handler_failure_that_clears_is_processed(db, kafka, admin, producer):
+    topic, group = lane(admin)
+    e = event()
+    send_event(producer, topic, e)
+    handler = FailingHandler(HandlerFailure("storage-unavailable"), times=2)
+    ic, consumer = inbox(db, kafka, producer, topic, group, handler, {TENANT})
+    try:
+        [o] = drain(ic, 1)
+    finally:
+        consumer.close()
+    assert (o.kind, o.attempts, handler.calls) == (Kind.PROCESSED, 3, 3)
+    assert (probes(db, TENANT, e["eventId"]), inbox_rows(db, TENANT, e["eventId"])) == (1, 1)
+    assert audit_payloads(db, TENANT, e["eventId"]) == []
+def test_another_exception_after_a_handler_failure_is_dead_lettered_as_before(db, kafka, admin, producer):
+    topic, group = lane(admin)
+    e = event()
+    send_event(producer, topic, e)
+    class Mixed(ProbeHandler):
+        def __call__(self, conn, ev):
+            super().__call__(conn, ev)
+            raise HandlerFailure("storage-unavailable") if self.calls == 1 else RuntimeError("something else")
+    ic, consumer = inbox(db, kafka, producer, topic, group, Mixed(), {TENANT})
+    try:
+        [o] = drain(ic, 1)
+    finally:
+        consumer.close()
+    assert o.kind is Kind.DEAD_LETTERED
+    assert "RuntimeError: something else" in only_dead_letter(kafka, topic, group)["failureReason"]

@@ -1,0 +1,203 @@
+"""The read-only object-store adapter and the storage layout resolver of data-readiness (task 6.12a; ADR-012, ADR-014,
+ADR-018, ADR-021).
+Layout: `kv/tenants/<tenantId>/storage/layout` holds `storage.layout` (`shared`, the default, or `dedicated`) and, for
+`dedicated`, `storage.layout.reason` and `storage.layout.approval-ref`. A `dedicated` entry without both is a
+configuration error and the tenant is refused (the same rule as legacy-integration). The layout of every authorized tenant
+is read from Vault once, when the resolver is built, and kept with its Vault version and load time; there is no refresh,
+no TTL, and no Vault read on a request. A tenant that was not loaded is refused (fail closed), never guessed as `shared`.
+Buckets: `autoreliance-text-<env>` and `autoreliance-raw-<env>` (shared), with `-<tenantId>` appended (dedicated).
+Adapter: `StorageProvider` has `get_object` and `head_object` on the text bucket only. There is no write, delete, list, or
+raw-role code path, and every call checks the bucket and key against the tenant's layout before a request is sent. The
+tenant's own read-only credential comes from `kv/tenants/<tenantId>/storage/data-readiness`, the endpoint, region and
+path-style flag from `kv/platform/storage/settings`; neither is logged, and a client is built once per tenant."""
+from __future__ import annotations
+import re
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Callable, Iterable
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+SETTINGS_PATH = "kv/platform/storage/settings"
+LAYOUT_PATH = "kv/tenants/{tenant}/storage/layout"
+CREDENTIAL_PATH = "kv/tenants/{tenant}/storage/data-readiness"
+SHARED, DEDICATED = "shared", "dedicated"
+_ENV = re.compile(r"^[a-z0-9]{2,8}$")
+_S3_URI = re.compile(r"^s3://([^/]+)/(.+)$")
+class StorageError(Exception):
+    """Base of every adapter failure; `reason` is a stable, value-free code."""
+    reason = "storage-error"
+    def __init__(self, reason: str | None = None):
+        super().__init__(reason or self.reason)
+        self.reason = reason or self.reason
+class StorageRefused(StorageError):
+    """The adapter refused the operation before any request was sent."""
+    reason = "storage-refused"
+class BucketNotTenants(StorageRefused):
+    reason = "bucket-not-tenants"
+class KeyNotTenants(StorageRefused):
+    reason = "key-not-tenants"
+class LayoutRefused(StorageRefused):
+    """The tenant has no usable layout: unknown to the cache, or a `dedicated` entry that lacks its reason or approval."""
+    reason = "layout-refused"
+class StorageAccessDenied(StorageError):
+    reason = "storage-access-denied"
+class StorageUnavailable(StorageError):
+    reason = "storage-unavailable"
+class ObjectMissing(StorageError):
+    reason = "text-object-missing"
+@dataclass(frozen=True)
+class TenantLayout:
+    tenant_id: str
+    layout: str  # shared | dedicated
+    env: str
+    version: int | None  # the Vault KV v2 version of the layout entry; None when the tenant has no entry
+    loaded_at: float
+    @property
+    def suffix(self) -> str:
+        return f"-{self.tenant_id}" if self.layout == DEDICATED else ""
+    @property
+    def text_bucket(self) -> str:
+        return f"autoreliance-text-{self.env}{self.suffix}"
+    @property
+    def raw_bucket(self) -> str:
+        return f"autoreliance-raw-{self.env}{self.suffix}"
+    def check_text_uri(self, uri: str) -> tuple[str, str]:
+        """(bucket, key) of a text object URI of this tenant; raises before anything is requested."""
+        return self._check(uri, self.text_bucket, "text")
+    def check_raw_identifier(self, uri: str) -> tuple[str, str]:
+        """The same check for the raw `objectStoreUri`, which is only an identifier: it is never requested."""
+        return self._check(uri, self.raw_bucket, "raw")
+    def _check(self, uri: str, bucket: str, role: str) -> tuple[str, str]:
+        match = _S3_URI.match(uri) if isinstance(uri, str) else None
+        if match is None:
+            raise StorageRefused("uri-malformed")
+        found_bucket, key = match.groups()
+        if found_bucket != bucket:
+            raise BucketNotTenants()
+        if not key.startswith(f"{self.tenant_id}/{role}/documents/") or ".." in key.split("/"):
+            raise KeyNotTenants()
+        return found_bucket, key
+class LayoutResolver:
+    """Per-tenant layouts, loaded once. `read` returns (entry or None, vault version or None) for a tenant."""
+    def __init__(self, env: str, tenants: Iterable[str], read: Callable[[str], tuple[dict | None, int | None]],
+                 clock: Callable[[], float] = time.time):
+        if not _ENV.match(env or ""):
+            raise ValueError("the environment name is 2 to 8 lowercase letters or digits")
+        self.env = env
+        self._layouts: dict[str, TenantLayout] = {}
+        self._refused: dict[str, str] = {}
+        for tenant in sorted({str(uuid.UUID(t)) for t in tenants}):
+            entry, version = read(tenant)
+            try:
+                self._layouts[tenant] = TenantLayout(tenant, self._layout_of(entry), env, version, clock())
+            except LayoutRefused as refused:
+                self._refused[tenant] = refused.reason
+    @staticmethod
+    def _layout_of(entry: dict | None) -> str:
+        value = (entry or {}).get("storage.layout", SHARED)
+        if value == SHARED:
+            return SHARED
+        if value != DEDICATED:
+            raise LayoutRefused("layout-invalid")
+        if not str(entry.get("storage.layout.reason") or "").strip():
+            raise LayoutRefused("layout-dedicated-without-reason")
+        if not str(entry.get("storage.layout.approval-ref") or "").strip():
+            raise LayoutRefused("layout-dedicated-without-approval")
+        return DEDICATED
+    @classmethod
+    def from_vault(cls, client, env: str, tenants: Iterable[str]) -> "LayoutResolver":
+        return cls(env, tenants, lambda tenant: _read_layout(client, tenant))
+    def layout(self, tenant: str) -> TenantLayout:
+        """The tenant's layout; LayoutRefused for a tenant that was not loaded or whose entry is invalid."""
+        if tenant in self._layouts:
+            return self._layouts[tenant]
+        raise LayoutRefused(self._refused.get(tenant, "layout-unknown-tenant"))
+    def snapshot(self) -> dict[str, TenantLayout]:
+        return dict(self._layouts)
+def _read_kv(client, path: str) -> tuple[dict | None, int | None]:
+    from hvac.exceptions import InvalidPath
+    mount, _, secret = path.partition("/")
+    try:
+        response = client.secrets.kv.v2.read_secret_version(path=secret, mount_point=mount, raise_on_deleted_version=True)
+    except InvalidPath:
+        return None, None
+    return response["data"]["data"], response["data"]["metadata"].get("version")
+def _read_layout(client, tenant: str) -> tuple[dict | None, int | None]:
+    return _read_kv(client, LAYOUT_PATH.format(tenant=tenant))
+@dataclass(frozen=True)
+class StorageSettings:
+    endpoint: str
+    region: str
+    path_style: bool
+def load_settings(client) -> StorageSettings:
+    data, _ = _read_kv(client, SETTINGS_PATH)
+    if not data or not data.get("endpoint") or not data.get("region"):
+        raise RuntimeError(f"{SETTINGS_PATH} has no endpoint and region")
+    return StorageSettings(data["endpoint"], data["region"], str(data.get("pathStyle", "true")).lower() == "true")
+def credential_from_vault(client) -> Callable[[str], tuple[str, str]]:
+    def read(tenant: str) -> tuple[str, str]:
+        data, _ = _read_kv(client, CREDENTIAL_PATH.format(tenant=tenant))
+        if not data or not data.get("accessKeyId") or not data.get("secretAccessKey"):
+            raise StorageAccessDenied("storage-credential-missing")
+        return data["accessKeyId"], data["secretAccessKey"]
+    return read
+def client_config(path_style: bool = True) -> Config:
+    return Config(request_checksum_calculation="when_required", response_checksum_validation="when_required",
+                  s3={"addressing_style": "path" if path_style else "virtual"},
+                  connect_timeout=5, read_timeout=30, retries={"max_attempts": 1, "mode": "standard"})
+_DENIED = {"AccessDenied", "403", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch", "AllAccessDisabled", "NoSuchBucket"}
+_MISSING = {"NoSuchKey", "404", "NotFound"}
+class StorageProvider:
+    """Read-only access to the text bucket. `credentials` is read at the first use of a tenant and the client is kept."""
+    def __init__(self, layouts: LayoutResolver, settings: StorageSettings, credentials: Callable[[str], tuple[str, str]],
+                 client_factory: Callable[..., object] | None = None):
+        self._layouts, self._settings, self._credentials = layouts, settings, credentials
+        self._factory = client_factory or boto3.client
+        self._clients: dict[str, object] = {}
+        self._lock = threading.Lock()
+    def get_object(self, tenant: str, uri: str, max_bytes: int) -> bytes:
+        """The bytes of a text object of the tenant; at most max_bytes + 1 are read, so the caller can detect an oversize body."""
+        bucket, key = self._layouts.layout(tenant).check_text_uri(uri)
+        try:
+            response = self._client(tenant).get_object(Bucket=bucket, Key=key)
+            body = response["Body"]
+            try:
+                return body.read(max_bytes + 1)
+            finally:
+                body.close()
+        except StorageError:
+            raise
+        except (ClientError, BotoCoreError, OSError) as error:
+            raise _map(error) from None
+    def head_object(self, tenant: str, uri: str) -> int:
+        """The size in bytes of a text object of the tenant."""
+        bucket, key = self._layouts.layout(tenant).check_text_uri(uri)
+        try:
+            return int(self._client(tenant).head_object(Bucket=bucket, Key=key)["ContentLength"])
+        except StorageError:
+            raise
+        except (ClientError, BotoCoreError, OSError) as error:
+            raise _map(error) from None
+    def _client(self, tenant: str):
+        with self._lock:
+            client = self._clients.get(tenant)
+            if client is None:
+                access_key, secret_key = self._credentials(tenant)
+                client = self._factory("s3", endpoint_url=self._settings.endpoint, region_name=self._settings.region,
+                                       aws_access_key_id=access_key, aws_secret_access_key=secret_key,
+                                       config=client_config(self._settings.path_style))
+                self._clients[tenant] = client
+            return client
+def _map(error: Exception) -> StorageError:
+    if isinstance(error, ClientError):
+        code = str(error.response.get("Error", {}).get("Code", ""))
+        status = int(error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0) or 0)
+        if code in _MISSING or (status == 404 and code != "NoSuchBucket"):
+            return ObjectMissing()
+        if code in _DENIED or status in (401, 403):
+            return StorageAccessDenied()
+        return StorageUnavailable()
+    return StorageUnavailable()

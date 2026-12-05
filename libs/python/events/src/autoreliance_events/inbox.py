@@ -15,6 +15,10 @@ its own loop. Per record, in this order (the same rules as the Java library com.
    else happens. A failed attempt rolls everything back; after max_attempts the record goes to the dead-letter topic
    (processing-failed).
 
+A handler may raise HandlerFailure to choose how a failure ends (task 6.12): its reason and failure kind go into the
+dead-letter record; with retry=False the record is dead-lettered at once (one attempt, no inbox row), with retry=True after
+the last attempt; and an audit action makes the consumer write an audit.event.recorded event through the outbox, as it
+does for a tenant mismatch. Any other exception is retried and dead-lettered as processing-failed, as before.
 The offset is committed only after the database commit or the dead-letter acknowledgement. If neither can happen,
 poll_once() seeks back to the record and raises DeliveryError, so it is redelivered. A record whose tenant cannot be
 determined is logged and counted (undeliverable_count), not dead-lettered (dead-letter.yaml). A record without a
@@ -121,6 +125,15 @@ class Settings:
         object.__setattr__(self, "topics", frozenset(self.topics))
 
 
+class HandlerFailure(Exception):
+    """A handler failure that names its outcome. reason is a stable, value-free code (it becomes failureReason of the
+    dead-letter record); kind is the failureKind; retry=False dead-letters the record at once; audit_action (a dotted action
+    name) writes an audit event with result `denied` and the given string details (never a credential or a value)."""
+    def __init__(self, reason: str, kind: "FailureKind" = FailureKind.PROCESSING_FAILED, retry: bool = True,
+                 audit_action: str | None = None, details: dict | None = None):
+        super().__init__(reason)
+        self.reason, self.kind, self.retry = reason, kind, retry
+        self.audit_action, self.details = audit_action, dict(details or {})
 class DeliveryError(RuntimeError):
     """A record could neither be committed nor dead-lettered; it is redelivered."""
 
@@ -283,7 +296,7 @@ class InboxConsumer:
     # ------------------------------------------------------------------ processing
 
     def _process_with_retries(self, m, key, e: InboundEvent) -> Outcome:
-        first = last = error = None
+        first = last = error = failure = None
         s = self.settings
         for attempt in range(1, s.max_attempts + 1):
             try:
@@ -300,12 +313,22 @@ class InboxConsumer:
             except Exception as ex:  # noqa: BLE001 - every handler failure is retried, then dead-lettered
                 last = _now()
                 first = first or last
-                error = f"{type(ex).__name__}: {ex}"
+                failure = ex if isinstance(ex, HandlerFailure) else None
+                error = failure.reason if failure else f"{type(ex).__name__}: {ex}"
                 LOG.warning("attempt %s of %s for event %s in %s failed: %s", attempt, s.max_attempts, e.event_id,
                             s.consumer_group, error)
+                if failure is not None and not failure.retry:
+                    return self._fail(m, key, e, failure, attempt, first, last)
                 if attempt < s.max_attempts:
                     time.sleep(s.backoff * (2 ** min(attempt - 1, 16)))
+        if failure is not None:
+            return self._fail(m, key, e, failure, s.max_attempts, first, last)
         return self._dead_letter(m, key, e.envelope, FailureKind.PROCESSING_FAILED, error, [], s.max_attempts, first, last)
+    def _fail(self, m, key, e: InboundEvent, failure: HandlerFailure, attempts: int, first, last) -> Outcome:
+        outcome = self._dead_letter(m, key, e.envelope, failure.kind, failure.reason, [], attempts, first, last)
+        if failure.audit_action:
+            self._write_audit(m, e, failure.audit_action, "denied", {"reason": failure.reason, **failure.details}, failure.audit_action)
+        return outcome
 
     def _tenant_mismatch(self, tenant: str, key: str | None) -> str | None:
         authorized = {str(t) for t in (self._authorized() or ())}
@@ -319,15 +342,21 @@ class InboxConsumer:
     def _reject_tenant(self, m, key, e: InboundEvent, reason: str) -> Outcome:
         now = _now()
         outcome = self._dead_letter(m, key, e.envelope, FailureKind.TENANT_MISMATCH, reason, [], 1, now, now)
+        self._write_audit(m, e, "event.tenant-mismatch", "denied", {"reason": reason}, "tenant-mismatch")
+        return outcome
+    def _write_audit(self, m, e: InboundEvent, action: str, result: str, details: dict, name: str) -> None:
+        """audit.event.recorded through the outbox of the record's tenant; one per record position and `name`."""
+        now = _now()
         s = self.settings
         audit = {
-            "eventId": str(uuid.uuid5(AUDIT_NAMESPACE, f"{self._position(m)}|tenant-mismatch")),
+            "eventId": str(uuid.uuid5(AUDIT_NAMESPACE, f"{self._position(m)}|{name}")),
             "eventType": "audit.event.recorded", "version": 1, "tenantId": e.tenant_id, "occurredAt": now,
             "payload": {
                 "sourceContext": s.source_context, "actor": {"type": "service", "id": s.consumer_group},
-                "action": "event.tenant-mismatch", "resourceType": "event", "resourceId": e.event_id, "result": "denied",
+                "action": action, "resourceType": "event", "resourceId": e.event_id, "result": result,
                 "occurredAt": now, "traceId": e.trace.traceparent[3:35],
-                "details": {"consumerGroup": s.consumer_group, "eventType": e.event_type, "topic": m.topic(), "reason": reason},
+                "details": {"consumerGroup": s.consumer_group, "eventType": e.event_type, "topic": m.topic(),
+                            **{k: str(v) for k, v in details.items()}},
             },
         }
         try:
@@ -337,7 +366,6 @@ class InboxConsumer:
                     outbox.write(conn, s.schema, audit, e.trace)
         except psycopg.errors.UniqueViolation:
             pass  # the audit event of this record position is already in the outbox (redelivery after a crash)
-        return outcome
 
     # ------------------------------------------------------------------ dead letters
 
