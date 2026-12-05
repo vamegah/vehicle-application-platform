@@ -59,6 +59,12 @@ dependencies = [
     "textparser==0.26.2",
     "wrapt==1.17.3",
     "zstd==1.5.7.2",
+    # Task 6.12: the read-only text-bucket adapter (boto3 and its dependencies, approved by the user on 2026-12-05; Decision 3 of
+    # ADR-013, with jmespath, the botocore dependency, added on 2026-12-05).
+    "boto3==1.44.12",
+    "botocore==1.44.12",
+    "jmespath==1.1.0",
+    "s3transfer==0.19.3",
     # Task 6.1: the outbox relay producer.
     "confluent-kafka==2.16.2",
     "fastapi==0.165.0",
