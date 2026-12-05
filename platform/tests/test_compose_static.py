@@ -29,13 +29,15 @@ SUPPORTING = {"neo4j", "redis", "garage", "garage-bootstrap", "otel-collector", 
 # Deployable services (task 1.6) -> profile; images are built locally from platform/deployables/.
 DEPLOYABLES = {
     "data-readiness-api": "data-platform", "data-readiness-worker": "data-platform", "data-readiness-beat": "data-platform",
-    "data-readiness-migrate": "data-platform",
+    "data-readiness-migrate": "data-platform", "data-readiness-consumer": "data-platform",
     "legacy-integration": "data-platform", "integration-config": "integration-config",
     "release-assurance": "release-assurance", "release-assurance-sidecar": "release-assurance", "api-gateway": "api-gateway",
     "audit-sink": "audit-sink", "web": "web",
 }
 # Task 6.1: the Celery worker and beat also need their broker, the one local Redis; the API enqueues ingestions on it (task 6.7a).
 CELERY = {"data-readiness-worker", "data-readiness-beat", "data-readiness-api"}
+# Task 6.12b: the document consumer needs the migrated schema but neither the broker nor the object store to start.
+CONSUMER = "data-readiness-consumer"
 LOCAL_IMAGE = re.compile(r"^autoreliance/[a-z0-9-]+:dev$")
 DOCKERFILES = sorted((PLATFORM / "deployables").rglob("Dockerfile*"))
 
@@ -121,7 +123,7 @@ class Services(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertIn(f"    profiles: [{profile}, all]\n", self.svc[name])
                 deps = set(re.findall(r"(?m)^      ([a-z0-9-]+):\n        condition:", self.svc[name]))
-                allowed = CORE | ({"redis", "data-readiness-migrate"} if name in CELERY else set())
+                allowed = CORE | ({"redis", "data-readiness-migrate"} if name in CELERY else {"data-readiness-migrate"} if name == CONSUMER else set())
                 self.assertTrue(deps <= allowed, f"{name} depends on {deps - allowed}")
 
     def test_deployables_are_built_from_platform_deployables_with_a_local_tag(self):
@@ -217,13 +219,32 @@ class Services(unittest.TestCase):
         self.assertNotRegex(self.svc["data-readiness-beat"], r'"worker"')
 
     def test_data_readiness_reads_vault_with_its_own_token_file(self):
-        for name in {"data-readiness-api"} | CELERY:
+        for name in {"data-readiness-api", CONSUMER} | CELERY:
             with self.subTest(service=name):
                 self.assertIn("AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness", self.svc[name])
                 self.assertIn("- vault-tokens:/vault-token:ro", self.svc[name])
         self.assertIn("- vault-tokens:/vault/file", self.svc["vault-init"])
         self.assertIn("SERVICE_AUTH_DIR: /vault/file", self.svc["vault-init"])
 
+    def test_the_document_consumer_runs_its_module_with_no_broker_and_no_legacy_integration_input(self):
+        # Task 6.12b: group data-readiness-document; nothing from legacy-integration reaches it except Kafka events.
+        block = self.svc[CONSUMER]
+        self.assertIn('command: ["python", "-m", "app.data_readiness.consumer"]', block)
+        for needle in ("AUTORELIANCE_REDIS_BROKER_VAULT_PATH", "redis", "legacy-integration", "legacy_integration", "garage"):
+            self.assertNotIn(needle, block, needle)
+        self.assertIn("AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness\n", block)
+        self.assertNotIn("data_readiness_relay", block, "the consumer writes the outbox as the context role; the worker's relay publishes it")
+        self.assertIn("KAFKA_BOOTSTRAP_SERVERS: kafka:9092", block)
+        tenants = re.search(r'AUTORELIANCE_AUTHORIZED_TENANTS: "([^"]+)"', block).group(1).split()
+        seed = re.search(r'SEED_TENANT_IDS: "([^"]+)"', compose_text()).group(1).split()
+        self.assertEqual(tenants, seed)
+    def test_the_data_readiness_vault_policy_reads_its_own_storage_paths_and_never_the_read_write_credential(self):
+        policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write data-readiness", 1)[1].split("EOF", 2)[1]
+        paths = set(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy))
+        self.assertTrue({"kv/data/platform/storage/settings", "kv/data/tenants/+/storage/data-readiness",
+                         "kv/data/tenants/+/storage/layout"} <= paths)
+        self.assertFalse([p for p in paths if "legacy-integration" in p or p.endswith("/storage/*") or "storage/admin" in p], paths)
+        self.assertNotRegex(policy, r"create|update|delete|list|sudo")
     def test_vault_redacts_dev_credentials_from_its_log(self):
         self.assertIn("Root Token:", self.svc["vault"])
         self.assertIn("[redacted]", self.svc["vault"])

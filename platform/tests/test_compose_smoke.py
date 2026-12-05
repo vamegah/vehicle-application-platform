@@ -34,7 +34,7 @@ INFRA = {"postgres", "kafka", "neo4j", "redis", "garage", "vault", "otel-collect
 CORE = {"postgres", "kafka", "kafka-init", "vault", "vault-init"}
 # Deployables (task 1.6, ADR-005): profile -> services, and each service's contracted routes on its host port.
 DEPLOYABLE_GROUPS = {
-    "data-platform": ["data-readiness-api", "data-readiness-worker", "data-readiness-beat", "legacy-integration"],
+    "data-platform": ["data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer", "legacy-integration"],
     "integration-config": ["integration-config"],
     "release-assurance": ["release-assurance", "release-assurance-sidecar"],
     "api-gateway": ["api-gateway"],
@@ -270,7 +270,11 @@ class ComposeSmoke(unittest.TestCase):
         self.assertTrue(token)
         for path in ("kv/data/platform/redis/broker", "kv/data/platform/postgres/data_readiness",
                      "kv/data/platform/postgres/data_readiness_relay", f"kv/data/tenants/{TENANT_A}/identity/hmac",
-                     f"kv/data/tenants/{TENANT_B}/identity/hmac", "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing"):
+                     f"kv/data/tenants/{TENANT_B}/identity/hmac", "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing",
+                     # Task 6.12b: the read-only object-store adapter reads the settings, its own credential, and the layout entry.
+                     "kv/data/platform/storage/settings", f"kv/data/tenants/{TENANT_A}/storage/data-readiness",
+                     f"kv/data/tenants/{TENANT_B}/storage/data-readiness", f"kv/data/tenants/{TENANT_A}/storage/layout",
+                     f"kv/data/tenants/{TENANT_B}/storage/layout"):
             with self.subTest(path=path):
                 self.assertEqual(vault_get(path, token)[0], 200)
         # Task 6.7a: the transit read returns the signer's public keys (the private key never leaves Vault) and nothing else
@@ -383,7 +387,7 @@ class ComposeSmoke(unittest.TestCase):
             compose("stop", *sorted(stopped))
             states = service_states()
             self.assertEqual({s for s in stopped if states[s].get("State") == "running"}, set())
-            for service in ("data-readiness-api", "data-readiness-worker", "data-readiness-beat"):
+            for service in ("data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer"):
                 self.assertEqual(states[service].get("State"), "running", f"{service} must stay up")
             marker = f"FICT-TRIM-{uuid.uuid4().hex[:10].upper()}"
             vin = "".join(secrets.choice("ABCDEFGHJKLMNPRSTUVWXYZ0123456789") for _ in range(17))
@@ -415,11 +419,75 @@ class ComposeSmoke(unittest.TestCase):
             wait_for_stack()
 
     def test_24_data_readiness_ingests_to_kafka_with_every_other_deployable_stopped(self):
-        self.ingest_to_kafka_while_stopped(DEPLOYABLE_SERVICES - {"data-readiness-api", "data-readiness-worker", "data-readiness-beat"})
+        self.ingest_to_kafka_while_stopped(DEPLOYABLE_SERVICES - {"data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer"})
 
     def test_25_data_readiness_ingests_to_kafka_with_only_legacy_integration_stopped(self):
         self.ingest_to_kafka_while_stopped({"legacy-integration"})
 
+    def produce_document_event(self, event: dict) -> None:
+        """Publish one document.text.extracted event to the broker through the Kafka image's console producer (key `{tenant}:{document}`)."""
+        key = f"{event['tenantId']}:{event['payload']['canonicalDocumentId']}"
+        proc = subprocess.run(["docker", "compose", "exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-producer.sh", "--bootstrap-server",
+                               "kafka:9092", "--topic", "document.text.extracted", "--property", "parse.key=true", "--property", "key.separator=#"],
+                              cwd=PLATFORM, input=f"{key}#{json.dumps(event, separators=(',', ':'))}\n", capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+    def document_event(self, tenant: str, text: str, stored: bool) -> dict:
+        """A valid document.text.extracted event; with `stored`, the text is put in the shared text bucket first (as legacy-integration would)."""
+        import hashlib
+        doc, content = str(uuid.uuid4()), secrets.token_hex(32)
+        data = text.encode("utf-8")
+        text_sha = hashlib.sha256(data).hexdigest()
+        now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        payload = {"canonicalDocumentId": doc, "contentSha256": content, "mediaType": "application/pdf", "sizeBytes": 2048, "pageCount": 1,
+                   "textSha256": text_sha, "textSizeBytes": len(data), "extractorVersion": "fictional-extractor-1",
+                   "objectStoreUri": f"s3://{RAW}/{tenant}/raw/documents/{doc}/{content}.pdf"}
+        if stored:
+            key = f"{tenant}/text/documents/{doc}/{text_sha}.txt"
+            self.li.put_object(Bucket=TEXT, Key=key, Body=data)
+            type(self).created.append((TEXT, key))
+            payload["textUri"] = f"s3://{TEXT}/{key}"
+        else:
+            payload["extractedText"] = text
+        # eventId: UUIDv5 of tenantId|canonicalDocumentId|contentSha256 in the namespace of autoreliance_events.ids (the schema checks it).
+        event_id = str(uuid.uuid5(uuid.UUID("8f3fe46b-2e15-4f9a-9edc-92db17782478"), f"{tenant}|{doc}|{content}"))
+        return {"eventId": event_id, "eventType": "document.text.extracted", "version": 1, "tenantId": tenant, "occurredAt": now,
+                "sourceSystem": "FICTIONAL-DMS", "naturalKey": f"FICTIONAL-DMS|DOC-{doc}", "contentHash": content, "extractedAt": now, "payload": payload}
+    def test_26_documents_are_consumed_into_identity_events_with_every_other_deployable_stopped(self):
+        """Task 6.12b: an inline-text event and a stored-text event each produce a vehicle.identity.resolved event, with legacy-integration
+        (and every other deployable except data-readiness) stopped. The text object was put beforehand; nothing calls legacy-integration."""
+        try:
+            compose("stop", *sorted(DEPLOYABLE_SERVICES - {"data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer"}))
+            states = service_states()
+            self.assertEqual(states["data-readiness-consumer"].get("State"), "running")
+            self.assertEqual(states["legacy-integration"].get("State"), "exited")
+            markers = []
+            for stored in (False, True):
+                marker = f"FICT-TRIM-{uuid.uuid4().hex[:10].upper()}"
+                vin = "".join(secrets.choice("ABCDEFGHJKLMNPRSTUVWXYZ0123456789") for _ in range(17))
+                text = f"FICTIONAL bulletin\n\nVIN: {vin}\nModel year: 2027\nTrim: {marker}\nPlant: FICTIONAL-PLANT\nBuild date: 2026-11-02\n"
+                self.produce_document_event(self.document_event(TENANT_A, text, stored))
+                markers.append((marker, vin))
+            for marker, vin in markers:
+                events, deadline = [], time.monotonic() + 180
+                while not events and time.monotonic() < deadline:
+                    events = identity_events(marker)
+                self.assertEqual(len(events), 1, f"exactly one identity event for {marker}")
+                key, event = events[0]
+                self.assertEqual((event["tenantId"], event["eventType"], event["payload"]["entityType"], event["payload"]["change"]),
+                                 (TENANT_A, "vehicle.identity.resolved", "vehicle", "created"))
+                self.assertEqual(key, f"{TENANT_A}:{event['payload']['canonicalId']}")
+                self.assertNotIn(vin, json.dumps(event), "no raw VIN is published")
+        finally:
+            compose("up", "-d")
+            wait_for_stack()
+    def test_27_the_consumer_reads_only_the_text_bucket_and_holds_no_legacy_integration_credential(self):
+        env = compose("exec", "-T", "data-readiness-consumer", "env").stdout
+        for needle in ("LEGACY_INTEGRATION", "legacy_integration", "SECRET_ACCESS_KEY", "ACCESS_KEY_ID"):
+            self.assertNotIn(needle, env, needle)
+        token = compose("exec", "-T", "data-readiness-consumer", "cat", "/vault-token/data-readiness").stdout.strip()
+        self.assertEqual(vault_get(f"kv/data/tenants/{TENANT_A}/storage/legacy-integration", token)[0], 403)
+        self.assertEqual(vault_get(f"kv/data/tenants/{TENANT_A}/storage/data-readiness", token)[0], 200)
     # --------------------------------------------------------------------------------------- PostgreSQL (task 1.3)
 
     PG_ROLES = ("data_readiness", "legacy_integration", "integration", "configuration", "release", "audit", "audit_app",

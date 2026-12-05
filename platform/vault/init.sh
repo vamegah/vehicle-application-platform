@@ -108,6 +108,11 @@ path "kv/data/platform/postgres/data_readiness_relay" { capabilities = ["read"] 
 path "kv/data/tenants/+/identity/hmac" { capabilities = ["read"] }
 path "transit/keys/internal-principal" { capabilities = ["read"] }
 path "kv/data/platform/api/cursor-signing" { capabilities = ["read"] }
+# Task 6.12b: the read-only object-store adapter. The settings, the tenant's own read-only credential and its layout entry;
+# kv/tenants/+/storage/legacy-integration is deliberately absent (the read-write credential is never readable here).
+path "kv/data/platform/storage/settings" { capabilities = ["read"] }
+path "kv/data/tenants/+/storage/data-readiness" { capabilities = ["read"] }
+path "kv/data/tenants/+/storage/layout" { capabilities = ["read"] }
 EOF
   umask 022
   vault token create -orphan -policy=data-readiness -period=768h -display-name=data-readiness -field=token > "$SERVICE_AUTH_DIR/data-readiness.tmp"

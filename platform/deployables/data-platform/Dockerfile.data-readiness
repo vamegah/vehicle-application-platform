@@ -1,5 +1,5 @@
 # Deployable data-platform, data-readiness workloads: the API, the Celery worker, and the one Celery beat process share
-# this image and differ only in their command (task 6.1; the consumer joins with task 6.12). Build context: the
+# this image and differ only in their command (task 6.1; the consumer joined with task 6.12b). Build context: the
 # repository root (platform/docker-compose.yml sets it). Installs the in-repository packages the service declares first
 # (DEPENDENCIES.lock.md "In-repository Python packages"), then the service from its pyproject.toml (exact pins); no
 # source build tooling remains in the image. Base image pinned by tag and digest in DEPENDENCIES.lock.md.
