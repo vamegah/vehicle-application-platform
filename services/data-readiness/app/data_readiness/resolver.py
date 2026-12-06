@@ -228,6 +228,26 @@ class EntityResolver:
             except Rejected as rejected:
                 return self._issue(conn, tenant, source_system, entity_type, "rejected", rejected.reason, (), ())
             return self._resolve(conn, tenant, source_system, prepared)
+    def lookup_vehicle(self, conn: psycopg.Connection, tenant_id: str, source_system: str, vin: object) -> Resolution:
+        """Find the Canonical_Vehicle of a VIN that a work order or inspection carries (task 6.13a). The source record has no model year,
+        trim, plant, or build date, so no vehicle is created or changed and no event is written: an unknown VIN is a rejected
+        resolution issue (`unknown-identifier:vin`), more than one match an ambiguous issue (Req 1.7, 1.8)."""
+        tenant = str(uuid.UUID(tenant_id))
+        with conn.transaction():
+            self._bind_tenant(conn, tenant)
+            try:
+                identifier = _vin(vin, "vin")
+            except Rejected as rejected:
+                return self._issue(conn, tenant, source_system, VEHICLE, "rejected", rejected.reason, (), ())
+            h = self.identifier_hash(tenant, VEHICLE, (identifier,))
+            rows = conn.execute(f"SELECT DISTINCT canonical_id::text FROM {SCHEMA}.identity_alias "
+                                "WHERE tenant_id = %s AND entity_type = %s AND identifier_hash = %s", (tenant, VEHICLE, h)).fetchall()
+            candidates = tuple(sorted(r[0] for r in rows))
+            if not candidates:
+                return self._issue(conn, tenant, source_system, VEHICLE, "rejected", "unknown-identifier:vin", (h,), ())
+            if len(candidates) > 1:
+                return self._issue(conn, tenant, source_system, VEHICLE, "ambiguous", "multiple-matches", (h,), candidates)
+            return Resolution("resolved", VEHICLE, candidates[0])
     # -------------------------------------------------------------------------------------------- internals
     @staticmethod
     def _bind_tenant(conn: psycopg.Connection, tenant: str) -> None:
