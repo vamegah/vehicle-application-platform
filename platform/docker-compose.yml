@@ -20,7 +20,7 @@ name: autoreliance
 
 x-seed-tenants: &seed-tenants
   # The two fictional seed tenants (key prefixes in the shared buckets, never buckets). Not secret.
-  SEED_TENANT_IDS: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d 7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
+  SEED_TENANT_IDS: &seed-tenant-ids "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d 7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 services:
   postgres:
@@ -455,6 +455,43 @@ services:
       vault-init:
         condition: service_completed_successfully
     mem_limit: 256m
+  # Task 6.12b: the document.text.extracted consumer (group data-readiness-document) and the read-only text-bucket adapter. It needs
+  # no broker and no object store to start: the store is read per event, and an unreachable store is retried and dead-lettered.
+  # It never calls legacy-integration and holds no credential for it.
+  data-readiness-consumer:
+    profiles: [data-platform, all]
+    image: autoreliance/data-readiness-consumer:dev
+    build:
+      context: ..
+      dockerfile: platform/deployables/data-platform/Dockerfile.data-readiness
+    command: ["python", "-m", "app.data_readiness.consumer"]
+    environment:
+      AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTORELIANCE_ENV: dev
+      AUTORELIANCE_AUTHORIZED_TENANTS: *seed-tenant-ids
+      VAULT_ADDR: http://vault:8200
+      AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
+    volumes:
+      - vault-tokens:/vault-token:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/data-readiness/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    depends_on:
+      data-readiness-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      vault-init:
+        condition: service_completed_successfully
+    mem_limit: 384m
   legacy-integration:
     profiles: [data-platform, all]
     image: autoreliance/legacy-integration:dev
