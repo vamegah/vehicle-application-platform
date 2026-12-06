@@ -20,7 +20,7 @@ name: autoreliance
 
 x-seed-tenants: &seed-tenants
   # The two fictional seed tenants (key prefixes in the shared buckets, never buckets). Not secret.
-  SEED_TENANT_IDS: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d 7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
+  SEED_TENANT_IDS: &seed-tenant-ids "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d 7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 
 services:
   postgres:
@@ -469,7 +469,7 @@ services:
       AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AUTORELIANCE_ENV: dev
-      AUTORELIANCE_AUTHORIZED_TENANTS: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d 7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
+      AUTORELIANCE_AUTHORIZED_TENANTS: *seed-tenant-ids
       VAULT_ADDR: http://vault:8200
       AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/data-readiness
     volumes:

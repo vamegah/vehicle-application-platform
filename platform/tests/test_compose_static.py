@@ -235,9 +235,9 @@ class Services(unittest.TestCase):
         self.assertIn("AUTORELIANCE_DB_VAULT_PATH: kv/platform/postgres/data_readiness\n", block)
         self.assertNotIn("data_readiness_relay", block, "the consumer writes the outbox as the context role; the worker's relay publishes it")
         self.assertIn("KAFKA_BOOTSTRAP_SERVERS: kafka:9092", block)
-        tenants = re.search(r'AUTORELIANCE_AUTHORIZED_TENANTS: "([^"]+)"', block).group(1).split()
-        seed = re.search(r'SEED_TENANT_IDS: "([^"]+)"', compose_text()).group(1).split()
-        self.assertEqual(tenants, seed)
+        # The authorized tenants are the seed tenants themselves: a YAML alias of the one SEED_TENANT_IDS value, never a second copy.
+        self.assertIn("AUTORELIANCE_AUTHORIZED_TENANTS: *seed-tenant-ids\n", block)
+        self.assertRegex(compose_text(), r'(?m)^  SEED_TENANT_IDS: &seed-tenant-ids "[^"]+"$')
     def test_the_data_readiness_vault_policy_reads_its_own_storage_paths_and_never_the_read_write_credential(self):
         policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write data-readiness", 1)[1].split("EOF", 2)[1]
         paths = set(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy))
