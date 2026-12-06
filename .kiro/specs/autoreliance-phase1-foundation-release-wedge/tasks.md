@@ -329,7 +329,7 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - Delivered in two parts (decided by the user on 2026-12-05): 6.13a the typed payload models (generated into `services/data-readiness/app/data_readiness/source_payloads/` by `libs/tools/generate_event_types.py`, with its `--check`), `source_state.py` (ordering against `source_record_state`), `source_handler.py` and the four topic modules, `EntityResolver.lookup_vehicle` (a VIN is looked up and never creates a vehicle), and the Testcontainers tests; 6.13b running the four groups in the `data-readiness-consumer` process and in compose, the compose smoke test with `legacy-integration` stopped, and the README. The AsyncAPI `receive` entries of the four topics already existed (task 2.1). Both parts are delivered. The `source_version_mixed` and `source_version_conflict` metrics go to a callable and the log; Prometheus export comes with the observability wiring of data-readiness.
     - _Requirements: 1.5, 2.10, 2.11, 3.12, 15.6, 17.1, 17.2, 17.3, 17.4, 17.5, 21.9_
 
-  - [ ] 6.14 Write property test for source record ordering
+  - [x] 6.14 Write property test for source record ordering
     - **Property 32: Source record ordering converges**
     - **Validates: Requirements 2.11, 17.3**
     - Generate sets of versions of one `naturalKey` with and without `sourceRecordVersion` (uniform per stream), colliding `extractedAt` values, and repeated `contentHash` values; deliver permutations with duplicates through the consumer logic of task 6.13 and assert the final state equals the maximum under the documented order and that an equal `contentHash` leaves the state unchanged. Cover each of the four topic consumers.
