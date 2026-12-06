@@ -481,6 +481,80 @@ class ComposeSmoke(unittest.TestCase):
         finally:
             compose("up", "-d")
             wait_for_stack()
+    SOURCE_GROUPS = {"erp.masterdata.changed": "data-readiness-erp-masterdata", "erp.purchaseorder.updated": "data-readiness-erp-purchaseorder",
+                     "mes.workorder.reported": "data-readiness-mes-workorder", "mes.quality.inspection.recorded": "data-readiness-mes-quality"}
+    def source_event(self, tenant: str, topic: str, tag: str) -> dict:
+        """A valid event of one of the four ERP and MES topics, built as the connector does: naturalKey, the RFC 8785 contentHash of the
+        payload (ASCII values, so sorted compact JSON is the same text), and the UUIDv5 eventId of tenant, type, key, hash and time."""
+        import hashlib
+        t = "2026-11-02T09:00:00.000Z"
+        if topic == "erp.masterdata.changed":
+            segments = ["FICTIONAL-SRC", "part", f"FICT-PN-{tag}", "FICT-PLANT"]
+            payload = {"masterDataType": "part", "changeType": "updated", "changedAt": t, "partNumber": f"FICT-PN-{tag}"}
+        elif topic == "erp.purchaseorder.updated":
+            segments = ["FICTIONAL-SRC", f"FICT-PO-{tag}"]
+            payload = {"purchaseOrderNumber": f"FICT-PO-{tag}", "supplierCode": "FICT-SUP", "status": "open", "updatedAt": t,
+                       "lines": [{"lineNumber": 1, "partNumber": f"FICT-PN-{tag}", "supplierBatch": f"FICT-BATCH-{tag}", "quantityOrdered": 5,
+                                  "quantityDelivered": 0}]}
+        elif topic == "mes.workorder.reported":
+            segments = ["FICTIONAL-SRC", "FICT-PLANT", f"FICT-WO-{tag}"]
+            payload = {"workOrderNumber": f"FICT-WO-{tag}", "plant": "FICT-PLANT", "vin": "".join(secrets.choice("ABCDEFGHJKLMNPRSTUVWXYZ0123456789") for _ in range(17)),
+                       "status": "in-progress", "reportedAt": t,
+                       "installedSoftware": [{"ecu": f"FICT-ECU-{tag}", "firmwareVersion": "1.0.0", "calibrationId": f"FICT-CAL-{tag}"}]}
+        else:
+            segments = ["FICTIONAL-SRC", "FICT-PLANT", f"FICT-INS-{tag}"]
+            payload = {"inspectionId": f"FICT-INS-{tag}", "workOrderNumber": f"FICT-WO-{tag}", "station": "FICT-STATION", "result": "pass", "inspectedAt": t}
+        natural_key = "|".join(s.replace("%", "%25").replace("|", "%7C") for s in segments)
+        digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        event_id = str(uuid.uuid5(uuid.UUID("5aebf2d8-b259-40a3-a845-8395f935e626"), f"{tenant}|{topic}|{natural_key}|{digest}|{t}"))
+        return {"eventId": event_id, "eventType": topic, "version": 1, "tenantId": tenant, "occurredAt": t, "sourceSystem": "FICTIONAL-SRC",
+                "naturalKey": natural_key, "contentHash": digest, "extractedAt": t, "payload": payload}
+    def produce_source_event(self, event: dict) -> None:
+        key = f"{event['tenantId']}:{event['naturalKey']}"
+        proc = subprocess.run(["docker", "compose", "exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-producer.sh", "--bootstrap-server",
+                               "kafka:9092", "--topic", event["eventType"], "--property", "parse.key=true", "--property", "key.separator=#"],
+                              cwd=PLATFORM, input=f"{key}#{json.dumps(event, separators=(',', ':'))}\n", capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+    def group_lag(self, group: str) -> tuple[int, int]:
+        """(records the group has committed, records still to read) over the partitions of its topic."""
+        out = compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-consumer-groups.sh", "--bootstrap-server", "kafka:9092", "--describe",
+                      "--group", group, check=False).stdout
+        committed = lag = 0
+        for line in out.splitlines():
+            fields = line.split()
+            if len(fields) >= 6 and fields[0] == group and fields[3].isdigit():
+                committed += int(fields[3])
+                lag += int(fields[5]) if fields[5].isdigit() else 1
+        return committed, lag
+    def test_28_the_four_erp_and_mes_topics_are_consumed_with_every_other_deployable_stopped(self):
+        """Task 6.13b: one valid event on each topic is consumed by its own group (committed, no lag), nothing reaches a dead-letter topic, and
+        the purchase-order and work-order events produce identity events, with legacy-integration and every other deployable stopped."""
+        try:
+            compose("stop", *sorted(DEPLOYABLE_SERVICES - {"data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer"}))
+            tag = uuid.uuid4().hex[:10].upper()
+            events = {topic: self.source_event(TENANT_A, topic, tag) for topic in self.SOURCE_GROUPS}
+            for event in events.values():
+                self.produce_source_event(event)
+            deadline = time.monotonic() + 180
+            pending = set(self.SOURCE_GROUPS.values())
+            while pending and time.monotonic() < deadline:
+                pending = {g for g in pending if self.group_lag(g)[0] < 1 or self.group_lag(g)[1] != 0}
+                time.sleep(3)
+            self.assertEqual(pending, set(), "every group committed its record")
+            for topic, group in self.SOURCE_GROUPS.items():
+                dead = compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-consumer.sh", "--bootstrap-server", "kafka:9092", "--topic",
+                               f"dlt.{group}", "--from-beginning", "--timeout-ms", "5000", check=False).stdout
+                self.assertNotIn(events[topic]["eventId"], dead, f"{topic} was dead-lettered")
+            for marker in (f"FICT-BATCH-{tag}", f"FICT-CAL-{tag}"):
+                found, deadline = [], time.monotonic() + 150
+                while not found and time.monotonic() < deadline:  # the worker's relay publishes the outbox
+                    found = identity_events(marker)
+                self.assertEqual(len(found), 1, marker)
+                self.assertEqual((found[0][1]["tenantId"], found[0][1]["payload"]["change"]), (TENANT_A, "created"))
+        finally:
+            compose("up", "-d")
+            wait_for_stack()
     def test_27_the_consumer_reads_only_the_text_bucket_and_holds_no_legacy_integration_credential(self):
         env = compose("exec", "-T", "data-readiness-consumer", "env").stdout
         for needle in ("LEGACY_INTEGRATION", "legacy_integration", "SECRET_ACCESS_KEY", "ACCESS_KEY_ID"):
