@@ -177,7 +177,7 @@ class ErpMesContracts(unittest.TestCase):
             with self.subTest(topic=topic):
                 self.assertIn("use sourceRecordVersion when", text)
                 self.assertIn("otherwise compare extractedAt", text)
-                self.assertIn("is a no-op", text)
+                self.assertIn("changes nothing in the canonical layer, and when its position is later the stored position advances to it", text)
 
     def test_one_send_by_legacy_integration_and_one_receive_by_data_readiness(self):
         for topic, path in FILES.items():

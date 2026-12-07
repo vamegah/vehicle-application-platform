@@ -40,5 +40,5 @@
   - `extractedAt`: RFC 3339 timestamp set by the connector when it extracted the record.
   - `sourceRecordVersion`: optional positive integer, monotonic per source record, present only when the source provides one.
 - Consumers MUST be idempotent (dedupe on `eventId`). `naturalKey` and `contentHash` are never the idempotency key.
-- Ordering of versions of one source record: use `sourceRecordVersion` when present, otherwise `(extractedAt, contentHash)`. An event whose `contentHash` equals the stored one is a no-op.
+- Ordering of versions of one source record: use `sourceRecordVersion` when present, otherwise `(extractedAt, contentHash)`. An event whose `contentHash` equals the stored one changes nothing in the canonical layer; when its position (the version, otherwise `extractedAt`) is later, the stored position advances to it, so the stored state is the maximum of every delivered event in any delivery order (ADR-016 amendment, 2026-12-05).
 - Partition key: `{tenantId}:{canonicalId}` for platform events; `{tenantId}:{naturalKey}` for the four ERP and MES topics; `{tenantId}:{canonicalDocumentId}` for `document.text.extracted`.

@@ -2,7 +2,7 @@
   "additionalProperties": false,
   "properties": {
     "contentHash": {
-      "description": "SHA-256 (lowercase hex) of the RFC 8785 canonical JSON form of the ACL-mapped payload object, computed by the connector. A value equal to the stored one means no-op.",
+      "description": "SHA-256 (lowercase hex) of the RFC 8785 canonical JSON form of the ACL-mapped payload object, computed by the connector. A value equal to the stored one changes nothing in the canonical layer (the stored position advances when the event is later).",
       "pattern": "^[0-9a-f]{64}$",
       "type": "string"
     },

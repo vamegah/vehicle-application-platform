@@ -6474,7 +6474,7 @@
   ],
   "comparator": [
     {
-      "name": "equal-content-hash-is-no-op",
+      "name": "equal-content-hash-higher-version-advances",
       "incoming": {
         "sourceRecordVersion": 5,
         "extractedAt": "2026-11-26T10:00:05Z",
@@ -6483,6 +6483,113 @@
       "stored": {
         "sourceRecordVersion": 4,
         "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "ADVANCE",
+      "metrics": []
+    },
+    {
+      "name": "equal-content-hash-lower-version-is-no-op",
+      "incoming": {
+        "sourceRecordVersion": 4,
+        "extractedAt": "2026-11-26T10:00:05Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": 5,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "NO_OP",
+      "metrics": []
+    },
+    {
+      "name": "equal-content-hash-same-position-is-no-op",
+      "incoming": {
+        "sourceRecordVersion": 4,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": 4,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "NO_OP",
+      "metrics": []
+    },
+    {
+      "name": "equal-content-hash-later-time-advances-without-versions",
+      "incoming": {
+        "sourceRecordVersion": null,
+        "extractedAt": "2026-11-26T10:00:05Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": null,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "ADVANCE",
+      "metrics": []
+    },
+    {
+      "name": "equal-content-hash-earlier-time-is-no-op",
+      "incoming": {
+        "sourceRecordVersion": null,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": null,
+        "extractedAt": "2026-11-26T10:00:05Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "NO_OP",
+      "metrics": []
+    },
+    {
+      "name": "equal-content-hash-same-version-later-time-advances-without-conflict",
+      "incoming": {
+        "sourceRecordVersion": 4,
+        "extractedAt": "2026-11-26T10:00:05Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": 4,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "ADVANCE",
+      "metrics": []
+    },
+    {
+      "name": "equal-content-hash-mixed-presence-advances-and-flags",
+      "incoming": {
+        "sourceRecordVersion": null,
+        "extractedAt": "2026-11-26T10:00:05Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": 9,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outcome": "ADVANCE",
+      "metrics": [
+        "source_version_mixed"
+      ]
+    },
+    {
+      "name": "equal-content-hash-mixed-presence-earlier-is-no-op",
+      "incoming": {
+        "sourceRecordVersion": 9,
+        "extractedAt": "2026-11-26T10:00:00Z",
+        "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "stored": {
+        "sourceRecordVersion": null,
+        "extractedAt": "2026-11-26T10:00:05Z",
         "contentHash": "1111111111111111111111111111111111111111111111111111111111111111"
       },
       "outcome": "NO_OP",
