@@ -4,7 +4,8 @@ step, and the typed models share no code (design "Source key strategy"). For one
 1. The payload is parsed with the topic's own generated model (a failure is dead-lettered at once, `payload-invalid`).
 2. The naturalKey must agree with the payload (`natural-key-mismatch`) and the envelope contentHash must be the SHA-256 of the RFC 8785
    payload (`content-hash-mismatch`); both are dead-lettered at once, as schema-invalid.
-3. The record is ordered against its stored state (source_state.decide). NO_OP and IGNORE end here: no state, no event.
+3. The record is ordered against its stored state (source_state.decide). NO_OP and IGNORE end here: no state, no event. ADVANCE (the
+   same content at a later position) moves the stored position and ends here too: no canonical change, no event.
 4. A winning event is applied by the topic's module, in the same transaction as the inbox row and the state write."""
 from __future__ import annotations
 from dataclasses import dataclass

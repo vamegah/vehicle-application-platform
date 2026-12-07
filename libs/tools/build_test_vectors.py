@@ -167,7 +167,15 @@ def comparator_vectors():
         return {"sourceRecordVersion": v, "extractedAt": t, "contentHash": h}
 
     cases = [
-        ("equal-content-hash-is-no-op", s(5, t2, h1), s(4, t1, h1), "NO_OP", []),
+        # Rule 1 (ADR-016 amendment of 2026-12-05): the same content changes nothing, and a later position advances the stored one.
+        ("equal-content-hash-higher-version-advances", s(5, t2, h1), s(4, t1, h1), "ADVANCE", []),
+        ("equal-content-hash-lower-version-is-no-op", s(4, t2, h1), s(5, t1, h1), "NO_OP", []),
+        ("equal-content-hash-same-position-is-no-op", s(4, t1, h1), s(4, t1, h1), "NO_OP", []),
+        ("equal-content-hash-later-time-advances-without-versions", s(None, t2, h1), s(None, t1, h1), "ADVANCE", []),
+        ("equal-content-hash-earlier-time-is-no-op", s(None, t1, h1), s(None, t2, h1), "NO_OP", []),
+        ("equal-content-hash-same-version-later-time-advances-without-conflict", s(4, t2, h1), s(4, t1, h1), "ADVANCE", []),
+        ("equal-content-hash-mixed-presence-advances-and-flags", s(None, t2, h1), s(9, t1, h1), "ADVANCE", ["source_version_mixed"]),
+        ("equal-content-hash-mixed-presence-earlier-is-no-op", s(9, t1, h1), s(None, t2, h1), "NO_OP", []),
         ("higher-version-wins", s(5, t1, h1), s(4, t2, h2), "APPLY", []),
         ("lower-version-loses", s(3, t2, h2), s(4, t1, h1), "IGNORE", []),
         ("later-extracted-at-wins-without-versions", s(None, t2, h1), s(None, t1, h2), "APPLY", []),

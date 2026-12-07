@@ -27,8 +27,10 @@ info:
     use sourceRecordVersion when the event and the stored record both carry it,
     otherwise compare extractedAt; equal extractedAt is broken by the larger
     contentHash (lowercase hex, byte order), so every delivery order converges to
-    one state. An event whose contentHash equals the stored contentHash is a
-    no-op. A connector sets sourceRecordVersion consistently per (sourceSystem,
+    one state. An event whose
+    contentHash equals the stored contentHash changes nothing in the canonical
+    layer, and when its position is later the stored position advances to it
+    (ADR-016 amendment, 2026-12-05). A connector sets sourceRecordVersion consistently per (sourceSystem,
     topic): always or never. The envelope is defined file-locally and must equal
     the base envelope in contracts/asyncapi/common/envelope.yaml plus the
     source-ingestion extension (checked in CI). W3C trace context travels in Kafka
@@ -173,7 +175,8 @@ components:
           description: >-
             SHA-256 (lowercase hex) of the RFC 8785 canonical JSON form of the
             ACL-mapped payload object, computed by the connector. A value equal
-            to the stored one means no-op.
+            to the stored one changes nothing in the canonical layer (the stored
+            position advances when the event is later).
         extractedAt:
           type: string
           format: date-time

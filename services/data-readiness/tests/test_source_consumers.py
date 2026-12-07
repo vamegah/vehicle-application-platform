@@ -209,13 +209,23 @@ def test_an_earlier_extraction_after_a_later_one_changes_nothing_when_versions_a
     run(consumers, producer, [event(rec, TENANT_A, 0, 2)])
     assert stored(migrated, TENANT_A, rec) == winner(rec, 1, 5)
 @pytest.mark.parametrize("topic", TOPICS)
-def test_an_equal_content_hash_is_a_no_op_even_when_extracted_later(migrated, consumers, producer, topic):
+def test_an_equal_content_hash_changes_nothing_but_a_later_one_advances_the_stored_position(migrated, consumers, producer, topic):
     rec = record(topic)
-    run(consumers, producer, [event(rec, TENANT_A, 0, 1)])
+    run(consumers, producer, [event(rec, TENANT_A, 0, 5)])
     before = counts(migrated, TENANT_A)
     assert one(consumers, producer, event(rec, TENANT_A, 0, 9)).kind is Kind.PROCESSED
-    assert stored(migrated, TENANT_A, rec) == winner(rec, 0, 1), "the stored extractedAt stays"
-    assert delta(before, counts(migrated, TENANT_A)) == {**NOTHING, "inbox": 1}
+    assert stored(migrated, TENANT_A, rec) == winner(rec, 0, 9), "the same content extracted later advances the position (ADVANCE)"
+    assert delta(before, counts(migrated, TENANT_A)) == {**NOTHING, "inbox": 1}, "and changes nothing else"
+    assert one(consumers, producer, event(rec, TENANT_A, 0, 2)).kind is Kind.PROCESSED
+    assert stored(migrated, TENANT_A, rec) == winner(rec, 0, 9), "the same content extracted earlier is a no-op"
+@pytest.mark.parametrize("topic", TOPICS)
+def test_a_revert_delivered_out_of_order_ends_on_the_latest_content(migrated, consumers, producer, topic):
+    """A@1, B@2, A@3 in time order and as A@1, A@3, B@2 end in the same state, A@3 (the ADR-016 amendment of 2026-12-05)."""
+    in_time, shuffled = record(topic), record(topic)
+    run(consumers, producer, [event(in_time, TENANT_A, 0, 1), event(in_time, TENANT_A, 1, 2), event(in_time, TENANT_A, 0, 3)])
+    run(consumers, producer, [event(shuffled, TENANT_A, 0, 1), event(shuffled, TENANT_A, 0, 3), event(shuffled, TENANT_A, 1, 2)])
+    assert stored(migrated, TENANT_A, in_time) == winner(in_time, 0, 3)
+    assert stored(migrated, TENANT_A, shuffled) == winner(shuffled, 0, 3)
 @pytest.mark.parametrize("topic", TOPICS)
 def test_an_a_to_b_to_a_revert_is_applied(migrated, consumers, producer, topic):
     rec = record(topic)
