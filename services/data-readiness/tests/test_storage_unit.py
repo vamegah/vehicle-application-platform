@@ -40,7 +40,8 @@ class Spy:
         self.factory_calls.append((args, kwargs))
         return self.client
 def provider(layouts: LayoutResolver, spy: Spy) -> StorageProvider:
-    return StorageProvider(layouts, StorageSettings("http://fictional-store:3900", "garage", True), spy.credentials, spy.factory)
+    return StorageProvider(layouts, StorageSettings("http://fictional-store:3900", "garage", True), spy.credentials, spy.factory,
+                           process_id="data-readiness/storage-adapter")
 def client_error(code: str, status: int = 400) -> ClientError:
     return ClientError({"Error": {"Code": code, "Message": "fictional"}, "ResponseMetadata": {"HTTPStatusCode": status}}, "GetObject")
 # ------------------------------------------------------------------------------------------------ layout rules
@@ -149,7 +150,7 @@ def test_store_errors_map_to_a_stable_reason(error, expected):
         assert raised.value.reason == expected.reason and "fictional" not in str(raised.value), "the reason carries no store text"
 def test_the_adapter_has_get_and_head_on_the_text_role_and_nothing_else():
     public = {name for name in dir(StorageProvider) if not name.startswith("_")}
-    assert public == {"get_object", "head_object"}
+    assert public == {"get_object", "head_object"}, "process_id and layouts are attributes, not operations"
     import inspect
     source = inspect.getsource(storage)
     for forbidden in ("put_object", "delete_object", "list_objects", "list_objects_v2", "upload_", "copy_object", "create_bucket"):

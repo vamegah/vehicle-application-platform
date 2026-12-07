@@ -1,0 +1,13 @@
+# Layout cache registry (task 6.15; design "Layout read-back"). Every process that caches the per-tenant storage layout is listed here,
+# or the onboarding service level cannot be verified: "Any process that caches layout must register its cache with the aggregate
+# read-back, or the SLA cannot be verified. When Phase 2 adds a caching layer, that layer must be added to the aggregate in the same PR."
+# The aggregate read-back (GET /admin/v1/layout/{tenantId}, legacy-integration) reads this file at startup and holds no other list. A
+# StorageProvider adapter refuses to build for a process that is not listed. Each baseUrl is the process's internal management port
+# admin-cache (8081/TCP), which serves GET /admin/v1/layout-cache/{tenantId}.
+# The body below is JSON, which is also YAML, so the Python adapter reads it with the standard library; keep it JSON.
+{
+  "caches": [
+    {"process": "legacy-integration/storage-adapter", "baseUrl": "http://legacy-integration:8081", "timeoutMs": 2000},
+    {"process": "data-readiness/storage-adapter", "baseUrl": "http://data-readiness-consumer:8081", "timeoutMs": 2000}
+  ]
+}

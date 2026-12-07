@@ -9,7 +9,9 @@ schemes of contracts/openapi/common/components.yaml).
 - /admin/* routes: the principal must be a platform operator whose targetTenantId equals the tenant in the path
   /admin/v<N>/<resource>/{tenantId}; X-Tenant-Id must be absent (403).
 Errors are application/problem+json (RFC 9457). Every rejection goes to the listener, which the context wires to its
-audit outbox. The principal is bound to autoreliance_tenancy.context for the request.
+audit outbox. On /admin/* routes the problem also carries `instance` (the request path) and `traceId` (from traceparent, or new),
+which contracts/openapi/admin.yaml requires, and a listener that fails there (the audit write) turns the answer into 503: an
+operator call is never answered without its audit record (task 6.15). The principal is bound to autoreliance_tenancy.context for the request.
 """
 from __future__ import annotations
 
@@ -28,6 +30,15 @@ PROBLEM_BASE = "https://errors.autoreliance.example/"  # the same type URIs as a
 _ADMIN = re.compile(r"^/admin/v[0-9]+/[a-z][a-z0-9-]*/([^/]+)(?:/.*)?$")
 
 
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")
+def trace_id_of(headers) -> str:
+    """The W3C trace ID of the request's traceparent header, or a new one when it has none or an invalid one."""
+    for name, value in headers:
+        if name == "traceparent":
+            m = _TRACEPARENT.match(value.strip())
+            if m and m.group(1) != "0" * 32:
+                return m.group(1)
+    return uuid.uuid4().hex
 @dataclass(frozen=True)
 class Rejection:
     """One rejected call, for the audit outbox. kind: UNAUTHENTICATED, TENANT_MISMATCH, NO_TENANT, NOT_OPERATOR."""
@@ -62,16 +73,16 @@ class PrincipalMiddleware:
             reason = ("more than one Authorization header" if len(auth) > 1
                       else "a bare X-Tenant-Id without a verified Internal_Principal is rejected" if claimed is not None
                       else "no Internal_Principal")
-            await self._reject(scope, send, 401, Rejection("UNAUTHENTICATED", reason, None, None, claimed, path))
+            await self._reject(scope, send, 401, Rejection("UNAUTHENTICATED", reason, None, None, claimed, path), headers)
             return
         try:
             principal = self._verifier.verify(auth[0][len("Bearer "):].strip(), self._audience)
         except PrincipalVerificationError as e:
-            await self._reject(scope, send, 401, Rejection("UNAUTHENTICATED", str(e), None, None, claimed, path))
+            await self._reject(scope, send, 401, Rejection("UNAUTHENTICATED", str(e), None, None, claimed, path), headers)
             return
         denied = self._check_admin(principal, path, tenants) if path.startswith("/admin/") else self._check_tenant(principal, path, tenants)
         if denied is not None:
-            await self._reject(scope, send, 403, denied)
+            await self._reject(scope, send, 403, denied, headers)
             return
         with context.bind(principal):
             await self.app(scope, receive, send)
@@ -100,15 +111,26 @@ class PrincipalMiddleware:
             return Rejection("TENANT_MISMATCH", "an operator call carries no X-Tenant-Id", principal.subject, None, tenants[0], path)
         return None
 
-    async def _reject(self, scope, send, status: int, rejection: Rejection):
-        self._listener(rejection)
+    async def _reject(self, scope, send, status: int, rejection: Rejection, headers=()):
+        admin = rejection.route.startswith("/admin/")
+        try:
+            self._listener(rejection)
+        except Exception:  # noqa: BLE001 - on an /admin/ route the audit write is part of the answer
+            if not admin:
+                raise
+            status = 503
         if scope["type"] != "http":
             await send({"type": "websocket.close", "code": 1008})
             return
         # The Problem schema of contracts/openapi/common/components.yaml: a type URI and a correlationId are required.
-        body = json.dumps({"type": PROBLEM_BASE + ("unauthorized" if status == 401 else "forbidden"),
-                           "title": "Unauthorized" if status == 401 else "Forbidden", "status": status,
-                           "detail": rejection.reason, "correlationId": str(uuid.uuid4())}).encode("utf-8")
+        kind, title = {401: ("unauthorized", "Unauthorized"), 403: ("forbidden", "Forbidden"),
+                       503: ("service-unavailable", "Service Unavailable")}[status]
+        problem = {"type": PROBLEM_BASE + kind, "title": title, "status": status,
+                   "detail": "the audit record could not be written" if status == 503 else rejection.reason,
+                   "correlationId": str(uuid.uuid4())}
+        if admin:
+            problem["instance"], problem["traceId"] = rejection.route, trace_id_of(headers)
+        body = json.dumps(problem).encode("utf-8")
         headers = [(b"content-type", b"application/problem+json"), (b"content-length", str(len(body)).encode())]
         if status == 401:
             headers.append((b"www-authenticate", b"Bearer"))
