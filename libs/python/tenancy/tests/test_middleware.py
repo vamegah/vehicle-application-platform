@@ -137,3 +137,35 @@ def test_an_in_process_cross_context_call_with_a_mismatched_tenant_is_rejected()
     with pytest.raises(TenantMismatchError):
         require_authorized({TENANT_A}, TENANT_B)
     require_authorized({uuid.UUID(TENANT_A)}, TENANT_A)
+
+TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+def test_admin_rejections_carry_the_instance_and_the_trace_id_and_tenant_rejections_do_not(setup):
+    # Task 6.15: contracts/openapi/admin.yaml requires detail, instance and traceId on admin problems.
+    client, tokens, _, _ = setup
+    path = f"/admin/v1/layout-cache/{TENANT_A}"
+    body = problem(client.get(path, headers={"authorization": f"Bearer {tokens.tenant_token(TENANT_A, AUD)}", "traceparent": TRACEPARENT}), 403)
+    assert (body["instance"], body["traceId"], bool(body["detail"])) == (path, "0af7651916cd43dd8448eb211c80319c", True)
+    body = problem(get(client, path), 401)
+    assert body["instance"] == path and len(body["traceId"]) == 32 and int(body["traceId"], 16) != 0, "a new trace id without traceparent"
+    body = problem(client.get(path, headers={"traceparent": "00-" + "0" * 32 + "-b7ad6b7169203331-01"}), 401)
+    assert body["traceId"] != "0" * 32
+    tenant = problem(get(client, "/api/v1/data-readiness/reports"), 401)
+    assert "instance" not in tenant and "traceId" not in tenant
+def test_an_admin_rejection_whose_audit_write_fails_is_503_and_a_tenant_one_still_raises():
+    from tokens import Tokens as T
+    tokens = T()
+    def failing(_rejection):
+        raise RuntimeError("the audit outbox is down")
+    app = FastAPI()
+    @app.get("/admin/v1/layout-cache/{tenant_id}")
+    def layout_cache(tenant_id: str):
+        return {}
+    @app.get("/api/v1/data-readiness/reports")
+    def reports():
+        return {}
+    app.add_middleware(PrincipalMiddleware, verifier=tokens.verifier(), audience=AUD, listener=failing)
+    client = TestClient(app, raise_server_exceptions=False)
+    r = get(client, f"/admin/v1/layout-cache/{TENANT_A}", tokens.tenant_token(TENANT_A, AUD))
+    assert r.status_code == 503 and r.headers["content-type"] == "application/problem+json"
+    assert r.json()["type"].endswith("/service-unavailable") and r.json()["instance"] == f"/admin/v1/layout-cache/{TENANT_A}"
+    assert get(client, "/api/v1/data-readiness/reports").status_code == 500, "tenant routes keep their behaviour"

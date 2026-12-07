@@ -134,7 +134,8 @@ def consumer(migrated, kafka, producer, state):
     yield ic
     kafka_consumer.close()
 def adapter(garage, layouts: LayoutResolver, who: str = "data-readiness", endpoint: str | None = None) -> CountingProvider:
-    return CountingProvider(StorageProvider(layouts, StorageSettings(endpoint or garage.url, "garage", True), lambda tenant: garage.keys[who]))
+    return CountingProvider(StorageProvider(layouts, StorageSettings(endpoint or garage.url, "garage", True), lambda tenant: garage.keys[who],
+                                            process_id="data-readiness/storage-adapter"))
 def layouts_of(entries: dict | None = None) -> LayoutResolver:
     entries = entries or {}
     return LayoutResolver(ENV, [TENANT_A, TENANT_B], lambda tenant: (entries.get(tenant), 1 if tenant in entries else None))

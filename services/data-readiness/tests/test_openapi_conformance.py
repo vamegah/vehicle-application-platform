@@ -20,7 +20,7 @@ from test_ingestion_api import auth
 from test_migrations import database, migrated  # noqa: F401 (fixtures)
 OPS = operations()
 NOT_PRODUCED_HERE = {"503", "504"}  # a health probe that is down, and a dependency that times out: not reproducible in a test
-ADMIN_PATHS = {"/admin/v1/layout-cache/{tenantId}"}  # served by task 7.15, not by this service yet
+ADMIN_PATHS = {"/admin/v1/layout-cache/{tenantId}"}  # served by the admin-cache app on 8081, not by the API (test_admin_cache.py)
 ROLES = {"dataReadinessIngest": api.INGEST_ROLES, "dataReadinessGetIngestion": api.READ_ROLES,
          "dataReadinessListQualityReports": api.READ_ROLES, "dataReadinessGetQualityReport": api.READ_ROLES}
 @pytest.fixture(scope="module")

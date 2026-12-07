@@ -6,7 +6,9 @@ connections and polling thread, so a failing or slow topic never holds up anothe
   data-readiness-erp-purchaseorder    erp.purchaseorder.updated          (source_erp_purchaseorder.py)
   data-readiness-mes-workorder        mes.workorder.reported             (source_mes_workorder.py)
   data-readiness-mes-quality          mes.quality.inspection.recorded    (source_mes_quality.py)
-Each group dead-letters to dlt.<group>. The process also serves the internal health probe on port 8000 (the same route as the API, so the
+Each group dead-letters to dlt.<group>. It is the one data-readiness process that holds the storage layout cache, so it also serves
+GET /admin/v1/layout-cache/{tenantId} on the internal management port admin-cache (8081, admin_cache.py, task 6.15), by an app of
+its own that serves nothing else. The process also serves the internal health probe on port 8000 (the same route as the API, so the
 compose health check and the Kubernetes probes are the same). It publishes nothing itself: the identity and audit events it writes go to the
 outbox, and the worker's relay publishes them.
 At start-up it reads, once, from Vault: the layout of every authorized tenant (the layout cache of ADR-021: no refresh, no TTL),
@@ -27,7 +29,7 @@ import psycopg
 from autoreliance_events.inbox import DeliveryError, Handler, InboxConsumer, Settings, consumer_config
 from autoreliance_events.outbox import producer_config
 from confluent_kafka import Consumer, Producer
-from . import config, document_consumer, source_erp_masterdata, source_erp_purchaseorder, source_mes_quality, source_mes_workorder
+from . import config, layout_registry, document_consumer, source_erp_masterdata, source_erp_purchaseorder, source_mes_quality, source_mes_workorder
 from .document_consumer import DocumentTextHandler
 from .identity_keys import VaultIdentityKeys
 from .resolver import EntityResolver
@@ -56,12 +58,12 @@ def build_group(bootstrap: str, settings: Settings, connect: Callable[[], psycop
                              Producer(producer_config(bootstrap, f"{group}-dlt")), handler)
     consumer.subscribe()
     return consumer
-def build() -> dict[str, InboxConsumer]:
+def build() -> tuple[dict[str, InboxConsumer], object]:
     bootstrap = config.env(config.KAFKA_ENV)
     tenants = parse_tenants(config.env(TENANTS_ENV))
     vault = config.vault_client()
     layouts = LayoutResolver.from_vault(vault, config.env(ENV_NAME), tenants)
-    provider = StorageProvider(layouts, load_settings(vault), credential_from_vault(vault))
+    provider = StorageProvider(layouts, load_settings(vault), credential_from_vault(vault), process_id=layout_registry.PROCESS_ID)
     resolver = EntityResolver(VaultIdentityKeys())
     credential = config.db_credential(config.DB_PATH_ENV, vault)
     if credential.username != document_consumer.SCHEMA:
@@ -75,7 +77,20 @@ def build() -> dict[str, InboxConsumer]:
         groups[spec.group] = build_group(bootstrap, spec.inbox_settings(), connect, tenants, SourceHandler(spec, resolver, log_metric))
     for tenant in sorted(tenants):
         LOG.info("tenant %s: storage layout %s", tenant, _describe(layouts, tenant))
-    return groups
+    from contextlib import contextmanager
+    from autoreliance_tenancy import PrincipalVerifier
+    from autoreliance_tenancy.db import TenantDb
+    from .admin_cache import AuditWriter, create_admin_app
+    from .runtime import LazyKeys
+    @contextmanager
+    def connection():
+        conn = connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+    admin = create_admin_app(layouts, provider.process_id, AuditWriter(TenantDb(connection)), PrincipalVerifier(LazyKeys()))
+    return groups, admin
 def _describe(layouts: LayoutResolver, tenant: str) -> str:
     try:
         layout = layouts.layout(tenant)
@@ -104,10 +119,21 @@ def start_threads(consumers: dict[str, InboxConsumer], stop: threading.Event, on
     return threads
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    consumers = build()
+    consumers, admin = build()
     stop = threading.Event()
     start_threads(consumers, stop, lambda: os._exit(1))
     import uvicorn
+    from .admin_cache import PORT
+    admin_server = uvicorn.Server(uvicorn.Config(admin, host="0.0.0.0", port=PORT, log_level="info"))  # noqa: S104
+    admin_server.install_signal_handlers = lambda: None  # the main server owns the signals
+    def serve_admin() -> None:
+        try:
+            admin_server.run()
+        finally:
+            if not stop.is_set():  # the admin port must not disappear while the process looks healthy
+                LOG.error("the admin-cache server stopped")
+                os._exit(1)
+    threading.Thread(target=serve_admin, name="admin-cache", daemon=True).start()
     from .main import app
     uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")  # noqa: S104 - the container's own port
     stop.set()

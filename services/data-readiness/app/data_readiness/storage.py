@@ -55,6 +55,9 @@ class TenantLayout:
     env: str
     version: int | None  # the Vault KV v2 version of the layout entry; None when the tenant has no entry
     loaded_at: float
+    reason: str | None = None  # storage.layout.reason, storage.layout.approval-ref, storage.layout.approved-at (dedicated only)
+    approval_ref: str | None = None
+    approved_at: str | None = None
     @property
     def suffix(self) -> str:
         return f"-{self.tenant_id}" if self.layout == DEDICATED else ""
@@ -92,7 +95,10 @@ class LayoutResolver:
         for tenant in sorted({str(uuid.UUID(t)) for t in tenants}):
             entry, version = read(tenant)
             try:
-                self._layouts[tenant] = TenantLayout(tenant, self._layout_of(entry), env, version, clock())
+                layout = self._layout_of(entry)
+                details = ((entry or {}).get("storage.layout.reason"), (entry or {}).get("storage.layout.approval-ref"),
+                           (entry or {}).get("storage.layout.approved-at")) if layout == DEDICATED else (None, None, None)
+                self._layouts[tenant] = TenantLayout(tenant, layout, env, version, clock(), *details)
             except LayoutRefused as refused:
                 self._refused[tenant] = refused.reason
     @staticmethod
@@ -115,6 +121,9 @@ class LayoutResolver:
         if tenant in self._layouts:
             return self._layouts[tenant]
         raise LayoutRefused(self._refused.get(tenant, "layout-unknown-tenant"))
+    def refused(self, tenant: str) -> str | None:
+        """The reason a loaded tenant's entry was refused at initialization, or None."""
+        return self._refused.get(tenant)
     def snapshot(self) -> dict[str, TenantLayout]:
         return dict(self._layouts)
 def _read_kv(client, path: str) -> tuple[dict | None, int | None]:
@@ -151,9 +160,13 @@ def client_config(path_style: bool = True) -> Config:
 _DENIED = {"AccessDenied", "403", "Forbidden", "InvalidAccessKeyId", "SignatureDoesNotMatch", "AllAccessDisabled", "NoSuchBucket"}
 _MISSING = {"NoSuchKey", "404", "NotFound"}
 class StorageProvider:
-    """Read-only access to the text bucket. `credentials` is read at the first use of a tenant and the client is kept."""
+    """Read-only access to the text bucket. `credentials` is read at the first use of a tenant and the client is kept. The adapter
+    names its process (task 6.15) and refuses to build when the layout cache registry does not list it."""
     def __init__(self, layouts: LayoutResolver, settings: StorageSettings, credentials: Callable[[str], tuple[str, str]],
-                 client_factory: Callable[..., object] | None = None):
+                 client_factory: Callable[..., object] | None = None, *, process_id: str, registry: dict | None = None):
+        from .layout_registry import require_registered
+        require_registered(process_id, registry)
+        self.process_id, self.layouts = process_id, layouts
         self._layouts, self._settings, self._credentials = layouts, settings, credentials
         self._factory = client_factory or boto3.client
         self._clients: dict[str, object] = {}

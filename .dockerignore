@@ -10,6 +10,8 @@
 !services/data-readiness/alembic.ini
 !services/data-readiness/app/**
 !services/data-readiness/migrations/**
+# Task 6.15: the layout cache registry, which the data-readiness storage adapter checks its processId against.
+!platform/layout-cache-registry.yaml
 # Task 6.1: the in-repository packages data-readiness installs first.
 !libs/python/events/pyproject.toml
 !libs/python/events/src/**

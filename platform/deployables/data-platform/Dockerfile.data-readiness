@@ -22,7 +22,10 @@ WORKDIR /app
 COPY services/data-readiness/pyproject.toml services/data-readiness/alembic.ini ./
 COPY services/data-readiness/app ./app
 COPY services/data-readiness/migrations ./migrations
+# Task 6.15: the layout cache registry; the storage adapter refuses to build for a process that is not on it.
+COPY platform/layout-cache-registry.yaml ./layout-cache-registry.yaml
+ENV AUTORELIANCE_LAYOUT_CACHE_REGISTRY=/app/layout-cache-registry.yaml
 RUN pip install --no-compile . && rm -rf build *.egg-info /src
 USER 10001
-EXPOSE 8000
+EXPOSE 8000 8081
 CMD ["uvicorn", "app.data_readiness.main:app", "--host", "0.0.0.0", "--port", "8000"]
