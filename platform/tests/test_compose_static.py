@@ -245,6 +245,17 @@ class Services(unittest.TestCase):
                          "kv/data/tenants/+/storage/layout"} <= paths)
         self.assertFalse([p for p in paths if "legacy-integration" in p or p.endswith("/storage/*") or "storage/admin" in p], paths)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
+    def test_legacy_integration_reads_vault_with_its_own_token_and_publishes_through_its_relay_role(self):
+        # Task 7.2b: the connector credentials from Vault, the outbox relay to Kafka as legacy_integration_relay; no broker, no data-readiness.
+        block = self.svc["legacy-integration"]
+        self.assertIn("AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/legacy-integration", block)
+        self.assertIn("- vault-tokens:/vault-token:ro", block)
+        self.assertIn("AUTORELIANCE_DB_LEGACY_INTEGRATION_RELAY_PASSWORD: ${PG_LEGACY_INTEGRATION_RELAY_PASSWORD:?}", block)
+        self.assertIn("KAFKA_BOOTSTRAP_SERVERS: kafka:9092", block)
+        self.assertNotIn("data-readiness", block)
+        policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write legacy-integration", 1)[1].split("EOF", 2)[1]
+        self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy), ["kv/data/tenants/+/connectors/*"])
+        self.assertNotRegex(policy, r"create|update|delete|list|sudo")
     def test_vault_redacts_dev_credentials_from_its_log(self):
         self.assertIn("Root Token:", self.svc["vault"])
         self.assertIn("[redacted]", self.svc["vault"])

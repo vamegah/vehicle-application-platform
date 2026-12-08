@@ -284,6 +284,21 @@ class ComposeSmoke(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(vault_get(path, token)[0], 403)
 
+    def test_05d_legacy_integration_token_reads_only_its_connector_credentials(self):
+        # Task 7.2b: the legacy-integration token reads kv/tenants/+/connectors/* and nothing of another context or of the platform.
+        token = compose("exec", "-T", "legacy-integration", "cat", "/vault-token/legacy-integration").stdout.strip()
+        self.assertTrue(token)
+        root = self.env["VAULT_DEV_ROOT_TOKEN"]
+        path = f"tenants/{TENANT_A}/connectors/smoke-{self.run_id}"
+        request = urllib.request.Request(f"{VAULT}/v1/kv/data/{path}", method="POST", headers={"X-Vault-Token": root},
+                                         data=json.dumps({"data": {"username": "fictional", "password": secrets.token_hex(8)}}).encode())
+        urllib.request.urlopen(request, timeout=10).close()
+        self.assertEqual(vault_get(f"kv/data/{path}", token)[0], 200)
+        for denied in (f"kv/data/tenants/{TENANT_A}/storage/legacy-integration", f"kv/data/tenants/{TENANT_A}/storage/data-readiness",
+                       "kv/data/platform/postgres/legacy_integration", "kv/data/platform/redis/broker", f"kv/data/tenants/{TENANT_A}/identity/hmac",
+                       "transit/keys/internal-principal"):
+            with self.subTest(path=denied):
+                self.assertEqual(vault_get(denied, token)[0], 403)
     def test_05_storage_settings_and_per_tenant_credentials(self):
         token = self.env["VAULT_DEV_ROOT_TOKEN"]
         settings = vault_get("kv/data/platform/storage/settings", token)[1]["data"]["data"]

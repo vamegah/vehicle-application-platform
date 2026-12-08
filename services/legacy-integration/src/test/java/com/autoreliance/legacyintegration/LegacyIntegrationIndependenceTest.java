@@ -1,0 +1,80 @@
+package com.autoreliance.legacyintegration;
+import static org.assertj.core.api.Assertions.assertThat;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+/**
+ * Task 7.2b repository tests (no database, no Docker): legacy-integration reaches data-readiness only through Kafka (ADR-008, ADR-024).
+ * No file of the service holds a data-readiness URL, host and port, base-URL setting, route, or generated client; the only exception
+ * allowed by the design is the registered /admin/* cache-read client of task 7.15, which does not exist yet, so there is none. And no Pact
+ * pair between the two contexts exists in contracts/pact-pairs.yaml. (The class name avoids "Pact": the pact-pairs CI check counts
+ * *Pact*Test.java files of this service as provider tests.)
+ */
+class LegacyIntegrationIndependenceTest {
+    static final Path SERVICE = Path.of("").toAbsolutePath();
+    static final Path REPO = SERVICE.getParent().getParent();
+    static final List<Pattern> FORBIDDEN = List.of(
+            Pattern.compile("(?i)data[-_]readiness[-_a-z]*\\s*[:/]\\s*\\d"),
+            Pattern.compile("(?i)https?://[^\\s'\"]*data[-_]readiness"),
+            Pattern.compile("(?i)DATA_?READINESS_?(URL|URI|HOST|BASE|ENDPOINT|ADDR|PORT)"),
+            Pattern.compile("(?i)data[-_]?readiness[-_]?(client|api|sdk|stub)"),
+            Pattern.compile("DataReadiness(Client|Api|Stub)"),
+            Pattern.compile("(?i)/api/v1/data-readiness"));
+    static List<Path> files() throws Exception {
+        try (Stream<Path> all = Files.walk(SERVICE)) {
+            return all.filter(Files::isRegularFile).filter(p -> !p.toString().contains("target") && !p.equals(SERVICE.resolve(
+                    "src/test/java/com/autoreliance/legacyintegration/LegacyIntegrationIndependenceTest.java")))
+                    .filter(p -> p.toString().matches(".*\\.(java|yml|yaml|properties|xml|sql|json|md)$")).toList();
+        }
+    }
+    @Test
+    void noFileOfTheServiceHoldsADataReadinessUrlHostSettingRouteOrClient() throws Exception {
+        List<String> offenders = new ArrayList<>();
+        for (Path f : files()) {
+            List<String> lines = Files.readAllLines(f);
+            for (int i = 0; i < lines.size(); i++) {
+                for (Pattern p : FORBIDDEN) {
+                    if (p.matcher(lines.get(i)).find()) {
+                        offenders.add(SERVICE.relativize(f) + ":" + (i + 1) + ": " + lines.get(i).strip());
+                    }
+                }
+            }
+        }
+        assertThat(offenders).isEmpty();
+        assertThat(files()).isNotEmpty();
+    }
+    @Test
+    void theServiceCodeUsesNoHttpClientToAnotherContext() throws Exception {
+        List<String> offenders = new ArrayList<>();
+        for (Path f : files()) {
+            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main"))) {
+                continue;
+            }
+            String text = Files.readString(f);
+            for (String client : List.of("java.net.http.HttpClient", "org.springframework.web.client.RestClient", "org.springframework.web.client.RestTemplate",
+                    "org.springframework.web.reactive.function.client.WebClient", "okhttp3", "org.apache.hc.client5")) {
+                if (text.contains(client)) {
+                    offenders.add(SERVICE.relativize(f) + ": " + client);
+                }
+            }
+        }
+        assertThat(offenders).isEmpty();
+    }
+    @Test
+    void noPactPairBetweenLegacyIntegrationAndDataReadinessExists() throws Exception {
+        String pairs = Files.readString(REPO.resolve("contracts/pact-pairs.yaml"));
+        for (String line : pairs.split("\\R")) {
+            if (line.strip().startsWith("- name:")) {
+                String name = line.toLowerCase();
+                assertThat(name.contains("legacy-integration") && name.contains("data-readiness")).as(line).isFalse();
+            }
+        }
+        try (Stream<Path> tests = Files.walk(SERVICE.resolve("src/test"))) {
+            assertThat(tests.filter(p -> p.getFileName().toString().matches(".*Pact.*Test\\.java")).toList()).isEmpty();
+        }
+    }
+}
