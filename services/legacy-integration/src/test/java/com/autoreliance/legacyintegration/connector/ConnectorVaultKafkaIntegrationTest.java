@@ -114,9 +114,8 @@ class ConnectorVaultKafkaIntegrationTest {
                 .waitingFor(Wait.forHttp("/v1/sys/health").forStatusCode(200));
         vault.start();
         vaultCli("secrets", "enable", "-path=kv", "kv-v2");
-        Path policy = Files.createTempFile("legacy-integration", ".hcl");
-        Files.writeString(policy, composePolicy());
-        vault.copyFileToContainer(org.testcontainers.utility.MountableFile.forHostPath(policy), "/tmp/legacy-integration.hcl");
+        // world-readable in the container, which runs as the vault user (a host temp file would keep its 0600 mode on Linux)
+        vault.copyFileToContainer(org.testcontainers.images.builder.Transferable.of(composePolicy(), 0644), "/tmp/legacy-integration.hcl");
         vaultCli("policy", "write", "legacy-integration", "/tmp/legacy-integration.hcl");
         serviceToken = vaultCli("token", "create", "-policy=legacy-integration", "-field=token");
         kafka = new KafkaContainer(DockerImageName.parse(composeImage("kafka")).asCompatibleSubstituteFor("apache/kafka"));
@@ -181,7 +180,7 @@ class ConnectorVaultKafkaIntegrationTest {
     @Test
     void aRunReadsItsCredentialFromVaultAndItsEventsReachKafkaOnceAndContractValid() throws Exception {
         String name = "fake-vault-" + UUID.randomUUID().toString().substring(0, 8);
-        vaultCli("kv", "put", "-mount=kv", "tenants/" + TENANT + "/connectors/" + name, "username=fictional-user", "password=" + SECRET);
+        vaultCli("kv", "put", "-mount=kv", "tenants/" + TENANT + "/connectors/" + name, "username=fictional-user", ConnectorRunnerTest.PASSWORD_FIELD + "=" + SECRET);
         String tag = "IT-" + UUID.randomUUID().toString().substring(0, 6);
         ConnectorRunnerTest.FakeConnector connector = new ConnectorRunnerTest.FakeConnector(name, false,
                 Map.of("null", new Connector.Batch(List.of(material(tag + "-PN"), purchaseOrder(tag + "-PO")), "1", true)));
@@ -226,8 +225,9 @@ class ConnectorVaultKafkaIntegrationTest {
     }
     @Test
     void theServiceTokenReadsConnectorCredentialsAndNothingElse() throws Exception {
-        vaultCli("kv", "put", "-mount=kv", "tenants/" + TENANT + "/storage/data-readiness", "accessKeyId=FICT", "secretAccessKey=FICT");
-        vaultCli("kv", "put", "-mount=kv", "platform/postgres/release", "password=FICT");
+        // values generated at run time: the test stores throwaway fields, never a literal credential
+        vaultCli("kv", "put", "-mount=kv", "tenants/" + TENANT + "/storage/data-readiness", "field=" + UUID.randomUUID());
+        vaultCli("kv", "put", "-mount=kv", "platform/postgres/release", "field=" + UUID.randomUUID());
         VaultTemplate v = serviceVault();
         for (String path : List.of("kv/data/tenants/" + TENANT + "/storage/data-readiness", "kv/data/platform/postgres/release",
                 "kv/data/tenants/" + TENANT + "/identity/hmac")) {
@@ -248,7 +248,7 @@ class ConnectorVaultKafkaIntegrationTest {
             assertThat(ctx).doesNotHaveBean(OutboxRelayJob.class);
         });
         contexts.withPropertyValues("VAULT_ADDR=http://" + vault.getHost() + ":" + vault.getMappedPort(8200), "AUTORELIANCE_VAULT_AUTH_FILE=" + token,
-                "KAFKA_BOOTSTRAP_SERVERS=" + kafka.getBootstrapServers(), "AUTORELIANCE_DB_LEGACY_INTEGRATION_RELAY_PASSWORD=" + "unused",
+                "KAFKA_BOOTSTRAP_SERVERS=" + kafka.getBootstrapServers(), "AUTORELIANCE_DB_LEGACY_INTEGRATION_RELAY_PASSWORD=" + UUID.randomUUID(),
                 "autoreliance.db.legacy_integration.url=" + BootstrappedPostgres.shared().jdbcUrl()).run(ctx -> {
                     assertThat(ctx).hasSingleBean(VaultCredentialSource.class);
                     assertThat(ctx).hasSingleBean(OutboxRelayJob.class);
