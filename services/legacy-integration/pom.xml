@@ -48,6 +48,13 @@
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
     </dependency>
+    <!-- Task 7.2a: the in-repository event and outbox libraries (envelope, RFC 8785 contentHash, naturalKey, eventId, outbound
+         validation, the transactional outbox writer). They bring kafka-clients and json-schema-validator, both in the ledger. -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>outbox</artifactId>
+      <version>0.1.0</version>
+    </dependency>
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
