@@ -16,6 +16,7 @@ dlt.integration-intelligence-change 3
 dlt.integration-intelligence-identity 3
 dlt.integration-intelligence-impact 3
 dlt.legacy-integration-extraction 3
+dlt.legacy-integration-identity 3
 dlt.release-assurance-evidence 3
 document.text.extracted 12
 erp.masterdata.changed 12

@@ -36,7 +36,7 @@ class LegacyIntegrationSchemaTest {
     static final String H1 = "1".repeat(64);
     static final String H2 = "2".repeat(64);
     static final Set<String> TABLES = Set.of("outbox", "connector_checkpoint", "connector_run", "document", "document_extraction",
-            "source_record_published");
+            "source_record_published", "inbox_event", "identity_software_artifact");
     // Task 7.3a: the FICTIONAL seed source tables of the Sample_Connector (V4).
     static final Set<String> SEED_TABLES = Set.of("seed_erp_material", "seed_erp_vendor", "seed_erp_purchase_order", "seed_erp_purchase_order_item",
             "seed_mes_work_order", "seed_mes_work_order_software", "seed_mes_quality_inspection", "seed_mes_inspection_defect");
@@ -152,6 +152,13 @@ class LegacyIntegrationSchemaTest {
         INSERTS.put("source_record_published", t -> () -> inTenant(t, "INSERT INTO " + SCHEMA + ".source_record_published (tenant_id, topic, "
                 + "natural_key, content_hash) VALUES (?::uuid, 'erp.purchaseorder.updated', ?, ?)", t, "FICTIONAL-SRC|PO-" + UUID.randomUUID(), H1));
     }
+    static {
+        INSERTS.put("inbox_event", t -> () -> inTenant(t, "INSERT INTO " + SCHEMA + ".inbox_event (event_id, tenant_id, consumer_group) "
+                + "VALUES (?::uuid, ?::uuid, 'legacy-integration-identity')", UUID.randomUUID().toString(), t));
+        INSERTS.put("identity_software_artifact", t -> () -> inTenant(t, "INSERT INTO " + SCHEMA + ".identity_software_artifact (tenant_id, "
+                + "canonical_id, ecu, firmware_version, calibration_id, entity_version) VALUES (?::uuid, ?::uuid, 'FICT-ECU', '1.0.0', 'FICT-CAL', 1)",
+                t, UUID.randomUUID().toString()));
+    }
     static List<String> tables() {
         return List.copyOf(INSERTS.keySet());
     }
@@ -160,7 +167,7 @@ class LegacyIntegrationSchemaTest {
     void flywayAppliesTheMigrationsAndTheSchemaHasExactlyTheDesignedTables() throws SQLException {
         try (Connection c = connect()) {
             List<List<Object>> history = rows(c, "SELECT version, success FROM " + SCHEMA + ".flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank");
-            assertThat(history).containsExactly(List.of("1", true), List.of("2", true), List.of("3", true), List.of("4", true));
+            assertThat(history).containsExactly(List.of("1", true), List.of("2", true), List.of("3", true), List.of("4", true), List.of("5", true));
             Set<String> tables = new TreeSet<>();
             for (List<Object> r : rows(c, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                     + "WHERE n.nspname = ? AND c.relkind = 'r' AND c.relname <> 'flyway_schema_history'", SCHEMA)) {

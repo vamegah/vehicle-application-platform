@@ -55,6 +55,12 @@
       <artifactId>outbox</artifactId>
       <version>0.1.0</version>
     </dependency>
+    <!-- Task 7.3b: the inbox consumer of vehicle.identity.resolved (group legacy-integration-identity). -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>inbox</artifactId>
+      <version>0.1.0</version>
+    </dependency>
     <!-- Task 7.2b: connector credentials from Vault (kv/tenants/<tenantId>/connectors/<connectorName>); explicit pin, ledger row. -->
     <dependency>
       <groupId>org.springframework.vault</groupId>

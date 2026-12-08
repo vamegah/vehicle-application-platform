@@ -791,6 +791,11 @@ document_extraction(id PK, tenant_id, document_id, content_sha256, FK(tenant_id,
 source_record_published(tenant_id, topic, natural_key, content_hash, source_record_version NULLABLE, published_at, PK(tenant_id, topic, natural_key))
                     -- the last contentHash the connector published per source record; an unchanged record publishes nothing
 outbox(id PK, tenant_id, aggregate_id, event_type, payload, created_at, published_at NULLABLE)
+inbox_event(consumer_group, tenant_id, event_id, processed_at, PK(consumer_group, tenant_id, event_id))
+identity_software_artifact(tenant_id, canonical_id, ecu, firmware_version, calibration_id, entity_version, updated_at, PK(tenant_id, canonical_id))
+                    -- task 7.3b (decided 2026-12-08): the projection of the software artifacts of vehicle.identity.resolved (group
+                    -- legacy-integration-identity), so the CI connectors name the Canonical_Software_Artifact under test without calling data-readiness.
+seed_erp_* and seed_mes_* -- task 7.3a: the FICTIONAL seed source tables of the Sample_Connector (legacy column names, forced RLS).
 ```
 
 ### Dependency Graph (Neo4j, `integration-intelligence`)

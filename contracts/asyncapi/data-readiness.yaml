@@ -119,6 +119,23 @@ operations:
             - configuration-assurance-identity
     x-owner-context: configuration-assurance
     x-dead-letter-topic: dlt.configuration-assurance-identity
+  consumeVehicleIdentityResolvedLegacyIntegration:
+    action: receive
+    summary: >-
+      legacy-integration keeps the software-artifact Canonical_IDs (ECU, firmware version, calibration ID)
+      for its CI connectors, which name the artifact under test in test.result.recorded (task 7.3b).
+    channel:
+      $ref: '#/channels/vehicleIdentityResolved'
+    messages:
+      - $ref: '#/channels/vehicleIdentityResolved/messages/VehicleIdentityResolved'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum:
+            - legacy-integration-identity
+    x-owner-context: legacy-integration
+    x-dead-letter-topic: dlt.legacy-integration-identity
   consumeDocumentTextExtracted:
     $ref: './document.text.extracted.yaml#/operations/consumeDocumentTextExtracted'
   consumeErpMasterdataChanged:

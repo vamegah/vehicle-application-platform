@@ -8,9 +8,11 @@ info:
     Jenkins connectors (Req 3.8), the poison-PDF topic dlt.legacy-integration-extraction, and audit
     events for connector runs (Req 3.7). It also produces document.text.extracted and the four ERP and
     MES topics; those are defined only in their own files and are referenced here with external $ref,
-    never redefined (ADR-008, ADR-011). legacy-integration consumes no topic, so it has no consumer
-    group and no consumer dead-letter topic. There is no synchronous HTTP call between legacy-integration
-    and data-readiness on any data path (ADR-024). Envelope: the base envelope of
+    never redefined (ADR-008, ADR-011). legacy-integration consumes one topic, vehicle.identity.resolved
+    (group legacy-integration-identity, dead letters in dlt.legacy-integration-identity; task 7.3b): it
+    keeps a projection of the software-artifact Canonical_IDs, so the CI connectors can name the
+    Canonical_Software_Artifact under test without asking data-readiness. There is no synchronous HTTP
+    call between legacy-integration and data-readiness on any data path (ADR-024). Envelope: the base envelope of
     contracts/asyncapi/common/envelope.yaml, defined file-locally and checked in CI; trace context
     travels in Kafka record headers.
   x-phase: 1
@@ -63,6 +65,16 @@ channels:
     $ref: './mes.quality.inspection.recorded.yaml#/channels/mesQualityInspectionRecorded'
   auditEventRecorded:
     $ref: './audit-sink.yaml#/channels/auditEventRecorded'
+  vehicleIdentityResolved:
+    $ref: './data-readiness.yaml#/channels/vehicleIdentityResolved'
+  dltLegacyIntegrationIdentity:
+    address: dlt.legacy-integration-identity
+    description: >-
+      Dead-letter topic of consumer group legacy-integration-identity (vehicle.identity.resolved): a
+      schema-invalid, unsupported-version, wrong-tenant, or repeatedly failing identity event.
+    messages:
+      DeadLetterRecord:
+        $ref: '#/components/messages/DeadLetterRecord'
 operations:
   publishTestResultRecorded:
     action: send
@@ -105,6 +117,15 @@ operations:
     $ref: './mes.workorder.reported.yaml#/operations/publishMesWorkorderReported'
   publishMesQualityInspectionRecorded:
     $ref: './mes.quality.inspection.recorded.yaml#/operations/publishMesQualityInspectionRecorded'
+  consumeVehicleIdentityResolvedLegacyIntegration:
+    $ref: './data-readiness.yaml#/operations/consumeVehicleIdentityResolvedLegacyIntegration'
+  publishDltLegacyIntegrationIdentity:
+    action: send
+    channel:
+      $ref: '#/channels/dltLegacyIntegrationIdentity'
+    messages:
+      - $ref: '#/channels/dltLegacyIntegrationIdentity/messages/DeadLetterRecord'
+    x-owner-context: legacy-integration
   publishAuditEventRecorded:
     action: send
     summary: legacy-integration records connector runs and operator calls to /admin/ routes it serves.
@@ -115,6 +136,17 @@ operations:
     x-owner-context: legacy-integration
 components:
   messages:
+    DeadLetterRecord:
+      name: DeadLetterRecord
+      title: Dead-letter record
+      contentType: application/json
+      payload:
+        $ref: './common/dead-letter.yaml#/components/schemas/DeadLetterRecord'
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: The Kafka key of the original record, unchanged.
     TestResultRecorded:
       name: TestResultRecorded
       title: Test result recorded
