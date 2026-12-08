@@ -28,7 +28,9 @@ import tools.jackson.databind.json.JsonMapper;
 class HealthSmokeTest {
 
     static final String SCHEMA = "legacy_integration";
-    static final List<String> BASELINE_TABLES = List.of("outbox");
+    // Task 7.1: the domain tables of V3 (LegacyIntegrationSchemaTest covers them in detail).
+    static final List<String> BASELINE_TABLES = List.of("outbox", "connector_checkpoint", "connector_run", "document", "document_extraction",
+            "source_record_published");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {

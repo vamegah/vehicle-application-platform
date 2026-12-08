@@ -778,11 +778,12 @@ outbox(id PK, tenant_id, aggregate_id, event_type, payload, created_at, publishe
 ```
 connector_checkpoint(connector_name PK, tenant_id PK, checkpoint_value, updated_at)
 connector_run(id PK, tenant_id, connector_name, started_at, finished_at, record_counts, outcome)
-document(document_id PK, tenant_id, object_bucket, object_key, content_sha256, content_type, size_bytes, source_system, source_document_key,
-         discovered_at, committed_at, UNIQUE(tenant_id, document_id, content_sha256))
+document(tenant_id, document_id, content_sha256, object_bucket, object_key, content_type, size_bytes, source_system, source_document_key,
+         discovered_at, committed_at, PK(tenant_id, document_id, content_sha256))
+         -- one row per content version (task 7.1, decided 2026-12-05): a revised PDF of the same source document keeps its document_id and gets a new row.
          -- metadata only. The PDF bytes are in the object store at the tenant's raw bucket (autoreliance-raw-<env>, or autoreliance-raw-<env>-<tenant_id> for a dedicated tenant), object_key = <tenant_id>/raw/documents/<document_id>/<content_sha256>.pdf.
          -- The row is inserted only after the object upload succeeded (upload-then-commit). document_id equals canonicalDocumentId.
-document_extraction(id PK, tenant_id, document_id FK, content_sha256, status, failure_reason NULLABLE, attempts, extractor_version,
+document_extraction(id PK, tenant_id, document_id, content_sha256, FK(tenant_id, document_id, content_sha256), status, failure_reason NULLABLE, attempts, extractor_version,
                     page_count, text_sha256 NULLABLE, text_size_bytes NULLABLE, text_object_bucket NULLABLE, text_object_key NULLABLE,
                     event_id, started_at, finished_at, UNIQUE(tenant_id, document_id, content_sha256))
                     -- status: queued | running | extracted | failed. The unique triple is the idempotency key.
