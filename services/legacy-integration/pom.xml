@@ -55,6 +55,12 @@
       <artifactId>outbox</artifactId>
       <version>0.1.0</version>
     </dependency>
+    <!-- Task 7.2b: connector credentials from Vault (kv/tenants/<tenantId>/connectors/<connectorName>); explicit pin, ledger row. -->
+    <dependency>
+      <groupId>org.springframework.vault</groupId>
+      <artifactId>spring-vault-core</artifactId>
+      <version>4.1.2</version>
+    </dependency>
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
@@ -63,6 +69,17 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Task 7.2b: the Vault and Kafka integration test (Testcontainers 2.x modules, Boot-managed, ledger rows). -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-kafka</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

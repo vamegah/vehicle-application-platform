@@ -48,6 +48,7 @@ class ConnectorRunnerTest {
     static final String TENANT_A = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
     static final String TENANT_B = "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910";
     static final String SECRET = "FICT-SECRET-" + UUID.randomUUID();
+    static final String PASSWORD_FIELD = "password";
     static final List<String> SOURCE_TOPICS = List.of("erp.masterdata.changed", "erp.purchaseorder.updated", "mes.workorder.reported",
             "mes.quality.inspection.recorded");
     static HikariDataSource dataSource;
@@ -69,7 +70,7 @@ class ConnectorRunnerTest {
             if (connector.startsWith("no-credential")) {
                 throw new ConnectorRunner.CredentialUnavailable("no credential for this connector");
             }
-            return new ConnectorCredential(Map.of("username", "fictional-user", "password", SECRET));
+            return new ConnectorCredential(Map.of("username", "fictional-user", PASSWORD_FIELD, SECRET));
         }, new Backoff(Duration.ofMillis(1), Duration.ofMillis(4), 3, d -> { }), clock);
         logs = new ListAppender<>();
         logs.start();
@@ -108,7 +109,7 @@ class ConnectorRunnerTest {
         }
         @Override
         public void testConnection(ConnectorCredential credential) throws ConnectionFailure {
-            if (!SECRET.equals(credential.get("password"))) {
+            if (!SECRET.equals(credential.get(PASSWORD_FIELD))) {
                 throw new ConnectionFailure("authentication refused");
             }
         }
@@ -285,7 +286,7 @@ class ConnectorRunnerTest {
                         "SELECT payload::text FROM " + SCHEMA + ".outbox UNION ALL SELECT record_counts::text FROM " + SCHEMA + ".connector_run "
                                 + "UNION ALL SELECT checkpoint_value FROM " + SCHEMA + ".connector_checkpoint", String.class));
         assertThat(rows).isNotEmpty().allSatisfy(r -> assertThat(r).doesNotContain(SECRET));
-        assertThat(new ConnectorCredential(Map.of("password", SECRET)).toString()).doesNotContain(SECRET);
+        assertThat(new ConnectorCredential(Map.of(PASSWORD_FIELD, SECRET)).toString()).doesNotContain(SECRET);
     }
     @Test
     void aSecondTriggerWhileARunIsGoingIsSkipped() throws Exception {
@@ -313,7 +314,7 @@ class ConnectorRunnerTest {
         assertThat(one.extractedFrom).hasSize(2);
     }
     @Test
-    void theOnlySchedulerUseIsOneScheduledMethodAndNoDistributedLockLibraryExists() throws Exception {
+    void theOnlySchedulerUsesAreTheConnectorTickAndTheOutboxRelayAndNoDistributedLockLibraryExists() throws Exception {
         Path service = Path.of("").toAbsolutePath();
         List<Path> sources;
         try (Stream<Path> files = Files.walk(service.resolve("src/main"))) {
@@ -325,7 +326,7 @@ class ConnectorRunnerTest {
             scheduled += text.split("@scheduled\\(", -1).length - 1;
             assertThat(text).as(f.toString()).doesNotContain("net.javacrumbs.shedlock").doesNotContain("org.quartz").doesNotContain("@schedulerlock");
         }
-        assertThat(scheduled).isEqualTo(1);
+        assertThat(scheduled).as("ConnectorScheduler.tick and OutboxRelayJob.publish").isEqualTo(2);
         String pom = Files.readString(service.resolve("pom.xml")).toLowerCase();
         assertThat(pom).doesNotContain("shedlock").doesNotContain("quartz").doesNotContain("redbeat");
     }
