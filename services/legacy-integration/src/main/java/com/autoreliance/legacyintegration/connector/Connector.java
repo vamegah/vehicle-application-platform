@@ -11,16 +11,23 @@ public interface Connector {
     String name();
     /** Whether the source provides a record version. Declared once per connector, so sourceRecordVersion is set always or never. */
     boolean sourceProvidesVersions();
+    /**
+     * Whether a run needs the tenant's credential (from Vault). A connector of a local source, such as the Sample_Connector, does not;
+     * it then gets {@link ConnectorCredential#NONE} and the credential source is not asked.
+     */
+    default boolean needsCredential() {
+        return true;
+    }
     /** Applies the non-secret settings of the connector (for example a source system name or a page size). */
     void configure(Map<String, String> settings);
     /** Checks that the source is reachable with the credential; throws {@link ConnectionFailure} when it is not (retried with backoff). */
     void testConnection(ConnectorCredential credential) throws ConnectionFailure;
     /**
-     * Extracts the next batch after the checkpoint ({@code null} on the first run). The batch's next checkpoint is committed together with
+     * Extracts the next batch of the tenant's records after the checkpoint ({@code null} on the first run). The batch's next checkpoint is committed together with
      * the batch's events, so a run that stops resumes after the last committed batch. Throws {@link ConnectionFailure} for a failure
      * that a retry can cure.
      */
-    Batch extract(ConnectorCredential credential, String checkpoint) throws ConnectionFailure;
+    Batch extract(String tenantId, ConnectorCredential credential, String checkpoint) throws ConnectionFailure;
     /** Called once when a run ends, with its outcome and counts. */
     default void onRunCompleted(RunSummary run) {
     }

@@ -114,7 +114,7 @@ class ConnectorRunnerTest {
             }
         }
         @Override
-        public Batch extract(ConnectorCredential credential, String checkpoint) throws ConnectionFailure {
+        public Batch extract(String tenantId, ConnectorCredential credential, String checkpoint) throws ConnectionFailure {
             extractedFrom.add(String.valueOf(checkpoint));
             if (entered != null) {
                 entered.countDown();

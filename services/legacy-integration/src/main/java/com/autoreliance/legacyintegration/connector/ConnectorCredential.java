@@ -5,6 +5,8 @@ import java.util.Map;
  * held only for that run. It never appears in configuration, logs, events, or exceptions: {@link #toString()} prints no value.
  */
 public final class ConnectorCredential {
+    /** The empty credential of a connector that needs none ({@link Connector#needsCredential()}). */
+    public static final ConnectorCredential NONE = new ConnectorCredential(Map.of());
     private final Map<String, String> fields;
     public ConnectorCredential(Map<String, String> fields) {
         this.fields = Map.copyOf(fields);
