@@ -1,0 +1,63 @@
+package com.autoreliance.legacyintegration.connector;
+import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
+import com.autoreliance.legacyintegration.acl.AntiCorruptionLayer;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.scheduling.annotation.EnableScheduling;
+/**
+ * Wiring of the Connector_Framework (task 7.2a). Configuration (no secret is ever configured here):
+ * <ul>
+ * <li>{@code autoreliance.connectors.tenants}: the tenant IDs the connectors run for (comma-separated; empty means no run);</li>
+ * <li>{@code autoreliance.connectors.fixed-delay} and {@code initial-delay}: the schedule (default PT5M after PT1M);</li>
+ * <li>{@code autoreliance.connectors.backoff.initial}, {@code .max}, {@code .max-attempts}: the connection retry (default PT1S, PT30S, 5);</li>
+ * <li>{@code autoreliance.connectors.settings.<connectorName>.*}: the non-secret settings each connector's configure() receives.</li>
+ * </ul>
+ * The credential source is the Vault one from task 7.2b; until a credential source bean exists, every run fails closed with
+ * {@code credential-unavailable}.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+public class ConnectorFrameworkConfig {
+    @Bean
+    public AntiCorruptionLayer antiCorruptionLayer() {
+        return new AntiCorruptionLayer();
+    }
+    @Bean
+    public ConnectorRunner connectorRunner(@Qualifier(LegacyIntegrationPersistence.DATA_SOURCE) DataSource dataSource, AntiCorruptionLayer acl,
+            ObjectProvider<ConnectorCredential.Source> credentials, Environment env) {
+        Backoff backoff = new Backoff(env.getProperty("autoreliance.connectors.backoff.initial", Duration.class, Duration.ofSeconds(1)),
+                env.getProperty("autoreliance.connectors.backoff.max", Duration.class, Duration.ofSeconds(30)),
+                env.getProperty("autoreliance.connectors.backoff.max-attempts", Integer.class, 5), Backoff.Sleeper.REAL);
+        ConnectorCredential.Source source = credentials.getIfAvailable(() -> (tenant, connector) -> {
+            throw new ConnectorRunner.CredentialUnavailable("no credential source is configured");
+        });
+        return new ConnectorRunner(dataSource, acl, source, backoff, Clock.systemUTC());
+    }
+    @Bean
+    public ConnectorScheduler connectorScheduler(ConnectorRunner runner, ObjectProvider<Connector> connectors, Environment env) {
+        Binder binder = Binder.get(env);
+        List<Connector> all = connectors.orderedStream().toList();
+        for (Connector connector : all) {
+            if (!connector.name().matches("^[a-z][a-z0-9-]{0,63}$")) {
+                throw new IllegalStateException("not a connector name: " + connector.name());
+            }
+            connector.configure(binder.bind("autoreliance.connectors.settings." + connector.name(), Bindable.mapOf(String.class, String.class))
+                    .orElse(Map.of()));
+        }
+        List<String> tenants = Arrays.stream(env.getProperty("autoreliance.connectors.tenants", "").split("[,\\s]+"))
+                .filter(s -> !s.isBlank()).map(s -> UUID.fromString(s).toString()).distinct().toList();
+        return new ConnectorScheduler(runner, all, tenants);
+    }
+}
