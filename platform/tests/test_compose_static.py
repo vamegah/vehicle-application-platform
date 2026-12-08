@@ -253,6 +253,9 @@ class Services(unittest.TestCase):
         self.assertIn("AUTORELIANCE_DB_LEGACY_INTEGRATION_RELAY_PASSWORD: ${PG_LEGACY_INTEGRATION_RELAY_PASSWORD:?}", block)
         self.assertIn("KAFKA_BOOTSTRAP_SERVERS: kafka:9092", block)
         self.assertNotIn("data-readiness", block)
+        # Task 7.3a: the Sample_Connector runs for exactly the seed tenants (the one SEED_TENANT_IDS value, by alias).
+        self.assertIn('AUTORELIANCE_CONNECTORS_SAMPLE_ENABLED: "true"', block)
+        self.assertIn("AUTORELIANCE_CONNECTORS_TENANTS: *seed-tenant-ids\n", block)
         policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write legacy-integration", 1)[1].split("EOF", 2)[1]
         self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy), ["kv/data/tenants/+/connectors/*"])
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")

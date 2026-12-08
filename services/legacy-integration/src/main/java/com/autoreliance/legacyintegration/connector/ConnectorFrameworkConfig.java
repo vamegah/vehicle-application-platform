@@ -10,6 +10,7 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +24,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * <li>{@code autoreliance.connectors.fixed-delay} and {@code initial-delay}: the schedule (default PT5M after PT1M);</li>
  * <li>{@code autoreliance.connectors.backoff.initial}, {@code .max}, {@code .max-attempts}: the connection retry (default PT1S, PT30S, 5);</li>
  * <li>{@code autoreliance.connectors.settings.<connectorName>.*}: the non-secret settings each connector's configure() receives.</li>
+ * <li>{@code autoreliance.connectors.sample.enabled}: registers the Sample_Connector over the FICTIONAL seed tables (off by default).</li>
  * </ul>
  * The credential source is the Vault one from task 7.2b; until a credential source bean exists, every run fails closed with
  * {@code credential-unavailable}.
@@ -44,6 +46,12 @@ public class ConnectorFrameworkConfig {
             throw new ConnectorRunner.CredentialUnavailable("no credential source is configured");
         });
         return new ConnectorRunner(dataSource, acl, source, backoff, Clock.systemUTC());
+    }
+    /** The Sample_Connector over the FICTIONAL seed source tables (task 7.3a); only when {@code autoreliance.connectors.sample.enabled=true}. */
+    @Bean
+    @ConditionalOnProperty(name = "autoreliance.connectors.sample.enabled", havingValue = "true")
+    public SampleConnector sampleConnector(@Qualifier(LegacyIntegrationPersistence.DATA_SOURCE) DataSource dataSource) {
+        return new SampleConnector(dataSource);
     }
     @Bean
     public ConnectorScheduler connectorScheduler(ConnectorRunner runner, ObjectProvider<Connector> connectors, Environment env) {

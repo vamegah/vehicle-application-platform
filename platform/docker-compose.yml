@@ -507,6 +507,11 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       VAULT_ADDR: http://vault:8200
       AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/legacy-integration
+      # Task 7.3a: the Sample_Connector delivers the FICTIONAL seed source tables of the two seed tenants on the four ERP and MES topics.
+      AUTORELIANCE_CONNECTORS_SAMPLE_ENABLED: "true"
+      AUTORELIANCE_CONNECTORS_TENANTS: *seed-tenant-ids
+      AUTORELIANCE_CONNECTORS_INITIAL_DELAY: PT15S
+      AUTORELIANCE_CONNECTORS_FIXED_DELAY: PT1M
     volumes:
       - vault-tokens:/vault-token:ro
     ports:

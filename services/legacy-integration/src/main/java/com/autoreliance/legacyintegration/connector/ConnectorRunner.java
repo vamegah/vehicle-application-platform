@@ -100,7 +100,7 @@ public final class ConnectorRunner {
             return new RunSummary(runId, tenantId, connector.name(), RunSummary.Outcome.FAILED, 0, 0, 0, 0, "run-not-recorded");
         }
         try {
-            ConnectorCredential credential = credentials.credentialFor(tenantId, connector.name());
+            ConnectorCredential credential = connector.needsCredential() ? credentials.credentialFor(tenantId, connector.name()) : ConnectorCredential.NONE;
             backoff.call(() -> {
                 connector.testConnection(credential);
                 return null;
@@ -110,7 +110,7 @@ public final class ConnectorRunner {
                     throw new IllegalStateException("batch limit");
                 }
                 String checkpoint = tx.inTenant(tenantId, c -> checkpoints.read(c, tenantId, connector.name()));
-                Connector.Batch batch = backoff.call(() -> connector.extract(credential, checkpoint));
+                Connector.Batch batch = backoff.call(() -> connector.extract(tenantId, credential, checkpoint));
                 tx.inTenant(tenantId, c -> {
                     applyBatch(c, connector, tenantId, batch, trace, counts);
                     checkpoints.write(c, tenantId, connector.name(), batch.nextCheckpoint());

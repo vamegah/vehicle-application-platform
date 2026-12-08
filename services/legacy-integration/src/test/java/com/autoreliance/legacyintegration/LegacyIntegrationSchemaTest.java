@@ -37,6 +37,9 @@ class LegacyIntegrationSchemaTest {
     static final String H2 = "2".repeat(64);
     static final Set<String> TABLES = Set.of("outbox", "connector_checkpoint", "connector_run", "document", "document_extraction",
             "source_record_published");
+    // Task 7.3a: the FICTIONAL seed source tables of the Sample_Connector (V4).
+    static final Set<String> SEED_TABLES = Set.of("seed_erp_material", "seed_erp_vendor", "seed_erp_purchase_order", "seed_erp_purchase_order_item",
+            "seed_mes_work_order", "seed_mes_work_order_software", "seed_mes_quality_inspection", "seed_mes_inspection_defect");
     static final List<String> OTHER_SCHEMAS = List.of("data_readiness", "integration", "configuration", "release", "audit");
     static BootstrappedPostgres pg;
     static HikariDataSource dataSource;
@@ -154,16 +157,18 @@ class LegacyIntegrationSchemaTest {
     }
     // ------------------------------------------------------------------------------------------------ migrations and catalog
     @Test
-    void flywayAppliesTheThreeMigrationsAndTheSchemaHasExactlyTheDesignedTables() throws SQLException {
+    void flywayAppliesTheMigrationsAndTheSchemaHasExactlyTheDesignedTables() throws SQLException {
         try (Connection c = connect()) {
             List<List<Object>> history = rows(c, "SELECT version, success FROM " + SCHEMA + ".flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank");
-            assertThat(history).containsExactly(List.of("1", true), List.of("2", true), List.of("3", true));
+            assertThat(history).containsExactly(List.of("1", true), List.of("2", true), List.of("3", true), List.of("4", true));
             Set<String> tables = new TreeSet<>();
             for (List<Object> r : rows(c, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                     + "WHERE n.nspname = ? AND c.relkind = 'r' AND c.relname <> 'flyway_schema_history'", SCHEMA)) {
                 tables.add((String) r.get(0));
             }
-            assertThat(tables).isEqualTo(new TreeSet<>(TABLES));
+            Set<String> all = new TreeSet<>(TABLES);
+            all.addAll(SEED_TABLES);
+            assertThat(tables).isEqualTo(all);
             assertThat(tables).doesNotContain("document_text");
         }
         assertThat(INSERTS.keySet()).containsExactlyInAnyOrderElementsOf(TABLES);
@@ -171,7 +176,9 @@ class LegacyIntegrationSchemaTest {
     @Test
     void everyTableHasForcedRowLevelSecurityATenantPolicyAndIsOwnedByTheContextRole() throws SQLException {
         try (Connection c = connect()) {
-            for (String table : TABLES) {
+            Set<String> all = new TreeSet<>(TABLES);
+            all.addAll(SEED_TABLES);
+            for (String table : all) {
                 List<Object> row = rows(c, "SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner), "
                         + "(SELECT count(*) FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname AND p.policyname = 'tenant_isolation'), "
                         + "(SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id') "
@@ -223,6 +230,22 @@ class LegacyIntegrationSchemaTest {
                 }
             }
         }).isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("42501"));
+    }
+    @Test
+    void eachTenantSeesOnlyItsOwnFictionalSeedRows() throws SQLException {
+        for (String table : SEED_TABLES) {
+            for (String tenant : List.of(TENANT_A, TENANT_B)) {
+                try (Connection c = connect()) {
+                    c.setAutoCommit(false);
+                    rows(c, "SELECT set_config('app.tenant_id', ?, true)", tenant);
+                    List<Object> r = rows(c, "SELECT count(*), count(*) FILTER (WHERE tenant_id <> ?::uuid) FROM " + SCHEMA + "." + table, tenant).get(0);
+                    assertThat(((Number) r.get(0)).longValue()).as(table + " " + tenant).isPositive();
+                    assertThat(((Number) r.get(1)).longValue()).as(table + " " + tenant).isZero();
+                    c.rollback();
+                }
+            }
+            assertThat(count(null, table)).as(table).isZero();
+        }
     }
     // ------------------------------------------------------------------------------------------------ the constraints
     @Test

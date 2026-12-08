@@ -570,6 +570,30 @@ class ComposeSmoke(unittest.TestCase):
         finally:
             compose("up", "-d")
             wait_for_stack()
+    def topic_has(self, topic: str, text: str) -> bool:
+        proc = compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-consumer.sh", "--bootstrap-server", "kafka:9092", "--topic", topic,
+                       "--from-beginning", "--timeout-ms", "8000", check=False)
+        return text in proc.stdout
+    def test_29_the_sample_connector_delivers_the_seed_records_and_data_readiness_resolves_them(self):
+        """Task 7.3a end to end: the Sample_Connector of legacy-integration delivers the FICTIONAL seed records of both seed tenants on the four
+        ERP and MES topics; data-readiness consumes them and resolves the purchase-order lines with a batch to component instances and the
+        installed software of the work orders to software artifacts, each published once as vehicle.identity.resolved."""
+        for topic, key in (("erp.masterdata.changed", "FICTIONAL-ERP-01|part|FICT-MAT-A100"), ("erp.purchaseorder.updated", "FICTIONAL-ERP-01|FICT-PO-B4712"),
+                           ("mes.workorder.reported", "FICTIONAL-MES-01|FICT-PL01|FICT-WO-A9001"),
+                           ("mes.quality.inspection.recorded", "FICTIONAL-MES-01|FICT-PL01|FICT-INS-B502")):
+            deadline = time.monotonic() + 180
+            while not self.topic_has(topic, key) and time.monotonic() < deadline:
+                time.sleep(5)
+            self.assertTrue(self.topic_has(topic, key), f"{key} on {topic}")
+        for tenant, marker in ((TENANT_A, "FICT-BATCH-A01"), (TENANT_B, "FICT-BATCH-B02"), (TENANT_A, "FICT-CAL-A-BCM-7"), (TENANT_B, "FICT-CAL-B-GW-2")):
+            events, deadline = [], time.monotonic() + 180
+            while not events and time.monotonic() < deadline:
+                events = identity_events(marker)
+                time.sleep(0 if events else 3)
+            self.assertEqual(len(events), 1, f"exactly one identity event for {marker}")
+            key, event = events[0]
+            self.assertEqual((event["tenantId"], event["payload"]["change"]), (tenant, "created"))
+            self.assertEqual(key, f"{tenant}:{event['payload']['canonicalId']}")
     def test_27_the_consumer_reads_only_the_text_bucket_and_holds_no_legacy_integration_credential(self):
         env = compose("exec", "-T", "data-readiness-consumer", "env").stdout
         for needle in ("LEGACY_INTEGRATION", "legacy_integration", "SECRET_ACCESS_KEY", "ACCESS_KEY_ID"):
