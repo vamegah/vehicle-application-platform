@@ -15,7 +15,8 @@ public final class AntiCorruptionLayer {
     public AntiCorruptionLayer() {
         this(MAPPERS);
     }
-    AntiCorruptionLayer(List<AclMapper> mappers) {
+    /** An ACL over the given mappers, each kind handled by exactly one (the default constructor uses {@link #MAPPERS}). */
+    public AntiCorruptionLayer(List<AclMapper> mappers) {
         for (AclMapper mapper : mappers) {
             for (String kind : mapper.kinds()) {
                 if (byKind.put(kind, mapper) != null) {

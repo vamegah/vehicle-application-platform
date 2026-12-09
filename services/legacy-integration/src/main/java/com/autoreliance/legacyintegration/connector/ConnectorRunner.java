@@ -16,7 +16,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -60,6 +64,8 @@ public final class ConnectorRunner {
     private final CheckpointStore checkpoints = new CheckpointStore();
     private final OutboxWriter outbox = new OutboxWriter(SCHEMA);
     private final Set<String> running = ConcurrentHashMap.newKeySet();
+    /** The last extractedAt per connector and tenant: each batch's extractedAt is strictly later (task 7.4), so no two batches share it. */
+    private final Map<String, Instant> lastExtracted = new ConcurrentHashMap<>();
     private final SecureRandom random = new SecureRandom();
     public ConnectorRunner(DataSource dataSource, AntiCorruptionLayer acl, ConnectorCredential.Source credentials, Backoff backoff, Clock clock) {
         this.tx = new TenantTransactions(dataSource);
@@ -176,13 +182,36 @@ public final class ConnectorRunner {
     }
     private void applyBatch(Connection c, Connector connector, String tenantId, Connector.Batch batch, TraceContext trace, long[] counts)
             throws SQLException {
-        String extractedAt = timestamp(clock.instant());
+        String extractedAt = timestamp(nextExtractedAt(connector.name() + "|" + tenantId));
         long read = 0, published = 0, unchanged = 0, rejected = 0, deferred = 0;
+        // First pass: translate every record and find, per (topic, naturalKey), the last version in this batch. Only that one is published;
+        // an earlier version of the same record in the same extraction is superseded (counted as unchanged). Publishing it would give it the
+        // same eventId as a later revert to the same content, which the outbox refuses (found by the task 7.4 property test).
+        List<Object> translated = new ArrayList<>();
+        Map<String, Integer> lastIndex = new HashMap<>();
         for (LegacyRecord record : batch.records()) {
-            read++;
             try {
                 AclMapper.Mapped mapped = acl.translate(record);
-                if (mapped.topic().equals(CiTestResultMapper.TOPIC)) {
+                if (!mapped.topic().equals(CiTestResultMapper.TOPIC)) {
+                    lastIndex.put(mapped.topic() + "|" + SourceEventPublisher.naturalKey(record.sourceSystem(), mapped.keySegments()), translated.size());
+                }
+                translated.add(mapped);
+            } catch (RecordRejected e) {
+                translated.add(e);
+            }
+        }
+        for (int index = 0; index < batch.records().size(); index++) {
+            LegacyRecord record = batch.records().get(index);
+            read++;
+            try {
+                if (translated.get(index) instanceof RecordRejected e) {
+                    throw e;
+                }
+                AclMapper.Mapped mapped = (AclMapper.Mapped) translated.get(index);
+                if (!mapped.topic().equals(CiTestResultMapper.TOPIC)
+                        && lastIndex.get(mapped.topic() + "|" + SourceEventPublisher.naturalKey(record.sourceSystem(), mapped.keySegments())) != index) {
+                    unchanged++;
+                } else if (mapped.topic().equals(CiTestResultMapper.TOPIC)) {
                     TestResultPublisher.Result r = testResults.publish(c, tenantId, connector.name(), mapped, extractedAt, trace);
                     published += r == TestResultPublisher.Result.PUBLISHED ? 1 : 0;
                     unchanged += r == TestResultPublisher.Result.UNCHANGED ? 1 : 0;
@@ -204,6 +233,13 @@ public final class ConnectorRunner {
         counts[2] += unchanged;
         counts[3] += rejected;
         counts[4] += deferred;
+    }
+    /** The clock's instant, or 1 ms after the previous batch's extractedAt of the same connector and tenant when the clock has not moved past it. */
+    private Instant nextExtractedAt(String key) {
+        return lastExtracted.compute(key, (k, last) -> {
+            Instant now = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            return last != null && !now.isAfter(last) ? last.plusMillis(1) : now;
+        });
     }
     private void finish(Connection c, RunSummary s, TraceContext trace) throws SQLException {
         ObjectNode recordCounts = JSON.createObjectNode();

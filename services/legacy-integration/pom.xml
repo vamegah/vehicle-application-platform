@@ -88,6 +88,13 @@
       <artifactId>testcontainers-kafka</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Task 7.4: property test of connector restart (jqwik 1.10.2, ledger row). -->
+    <dependency>
+      <groupId>net.jqwik</groupId>
+      <artifactId>jqwik</artifactId>
+      <version>1.10.2</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>com.autoreliance</groupId>
       <artifactId>postgres-test-support</artifactId>
