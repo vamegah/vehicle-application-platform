@@ -24,16 +24,41 @@ public final class LayoutResolver {
         Entry read(UUID tenantId);
     }
     private final String env;
-    private final Map<UUID, TenantLayout> layouts = new LinkedHashMap<>();
+    private final Map<UUID, TenantLayout> layouts;
+    /** Tenants the adapter refuses to serve after initialization, with the refusal message (task 7.7b, ADR-022). */
+    private final Map<UUID, String> refused;
     public LayoutResolver(String env, Collection<UUID> tenants, Source source, Clock clock) {
         if (env == null || !ENV.matcher(env).matches()) {
             throw new IllegalArgumentException("the environment name is 2 to 8 lowercase letters or digits");
         }
         this.env = env;
+        this.layouts = new LinkedHashMap<>();
+        this.refused = Map.of();
         for (UUID tenant : Set.copyOf(tenants)) {
             Entry entry = source.read(tenant);
             layouts.put(tenant, layoutOf(tenant, entry == null ? new Entry(null, null) : entry, clock));
         }
+    }
+    private LayoutResolver(String env, Map<UUID, TenantLayout> layouts, Map<UUID, String> refused) {
+        this.env = env;
+        this.layouts = layouts;
+        this.refused = Map.copyOf(refused);
+    }
+    /**
+     * The same layouts, with {@code refusals} refused: every request for such a tenant fails with {@link StorageException.Refused}
+     * {@code LAYOUT_CHANGE_REQUIRES_MIGRATION} and its message, before any store request, until the adapter is re-initialized.
+     */
+    public LayoutResolver refusing(Map<UUID, String> refusals) {
+        for (UUID tenant : refusals.keySet()) {
+            if (!layouts.containsKey(tenant)) {
+                throw new IllegalArgumentException("only a loaded tenant can be refused");
+            }
+        }
+        return new LayoutResolver(env, layouts, refusals);
+    }
+    /** The refused tenants and their refusal messages. */
+    public Map<UUID, String> refused() {
+        return refused;
     }
     private TenantLayout layoutOf(UUID tenant, Entry entry, Clock clock) {
         Map<String, String> f = entry.fields() == null ? Map.of() : entry.fields();
@@ -55,8 +80,15 @@ public final class LayoutResolver {
         return new TenantLayout(tenant, TenantLayout.Layout.DEDICATED, env, entry.version(), clock.instant(), reason, approval,
                 f.get("storage.layout.approved-at"));
     }
-    /** The tenant's layout; {@link StorageException.Refused} LAYOUT_UNKNOWN_TENANT when it was not loaded. */
+    /**
+     * The tenant's layout; {@link StorageException.Refused} LAYOUT_UNKNOWN_TENANT when it was not loaded, and
+     * LAYOUT_CHANGE_REQUIRES_MIGRATION when it was refused at initialization.
+     */
     public TenantLayout layout(UUID tenant) {
+        String refusal = refused.get(tenant);
+        if (refusal != null) {
+            throw new StorageException.Refused("LAYOUT_CHANGE_REQUIRES_MIGRATION", refusal);
+        }
         TenantLayout layout = layouts.get(tenant);
         if (layout == null) {
             throw new StorageException.Refused("LAYOUT_UNKNOWN_TENANT", "the tenant is not in the layout registry; re-initialize the adapter");

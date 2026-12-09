@@ -502,7 +502,8 @@ services:
       AUTORELIANCE_DB_LEGACY_INTEGRATION_URL: jdbc:postgresql://postgres:5432/autoreliance
       AUTORELIANCE_DB_LEGACY_INTEGRATION_PASSWORD: ${PG_LEGACY_INTEGRATION_PASSWORD:?}
       # Task 7.2b: the outbox relay publishes as the legacy_integration_relay role to Kafka; connector credentials come from Vault at
-      # run time with the per-service token vault-init writes (read-only policy on kv/tenants/+/connectors/*).
+      # run time with the per-service token vault-init writes (read-only policy on kv/tenants/+/connectors/* and, task 7.7b, the
+      # storage settings, the tenant's legacy-integration storage credential, and the layout entry).
       AUTORELIANCE_DB_LEGACY_INTEGRATION_RELAY_PASSWORD: ${PG_LEGACY_INTEGRATION_RELAY_PASSWORD:?}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       VAULT_ADDR: http://vault:8200
@@ -512,6 +513,8 @@ services:
       AUTORELIANCE_CONNECTORS_TENANTS: *seed-tenant-ids
       AUTORELIANCE_CONNECTORS_INITIAL_DELAY: PT15S
       AUTORELIANCE_CONNECTORS_FIXED_DELAY: PT1M
+      # Task 7.7b: the StorageProvider adapter (buckets autoreliance-raw-dev and autoreliance-text-dev, the seed tenants' layouts shared).
+      AUTORELIANCE_ENV: dev
     volumes:
       - vault-tokens:/vault-token:ro
     ports:

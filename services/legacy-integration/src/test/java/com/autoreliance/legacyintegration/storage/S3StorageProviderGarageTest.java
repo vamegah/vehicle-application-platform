@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -17,20 +16,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.testcontainers.containers.Container.ExecResult;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.interceptor.Context;
@@ -50,8 +41,6 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
  */
 @Testcontainers(disabledWithoutDocker = true)
 class S3StorageProviderGarageTest {
-    static final Path SERVICE = Path.of("").toAbsolutePath();
-    static final Path REPO = SERVICE.getParent().getParent();
     static final UUID A = UUID.fromString("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d");
     static final UUID B = UUID.fromString("7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910");
     static final UUID C = UUID.fromString("c0ffee00-1d2e-4f30-8a4b-5c6d7e8f9012");
@@ -60,7 +49,7 @@ class S3StorageProviderGarageTest {
     static final String ENV = "ci";
     static final List<String> BUCKETS = List.of("autoreliance-raw-ci", "autoreliance-text-ci", "autoreliance-raw-ci-" + C,
             "autoreliance-text-ci-" + C);
-    static GenericContainer<?> garage;
+    static GarageTestStore garage;
     static StorageSettings settings;
     static StorageCredentials credentials;
     static LayoutResolver resolver;
@@ -69,47 +58,12 @@ class S3StorageProviderGarageTest {
     static final AtomicBoolean corruptNextBody = new AtomicBoolean();
     @TempDir
     Path dir;
-    static String composeImage(String service) throws Exception {
-        String compose = Files.readString(REPO.resolve("platform/docker-compose.yml"));
-        Matcher m = Pattern.compile("(?m)^  " + Pattern.quote(service) + ":\\s*\\R(?:\\s+(?:profiles:|#).*\\R)*\\s+image:\\s*(\\S+)").matcher(compose);
-        if (!m.find()) {
-            throw new IllegalStateException("no " + service + " image in docker-compose.yml");
-        }
-        return m.group(1);
-    }
     @BeforeAll
     static void startGarage() throws Exception {
-        byte[] rpc = new byte[32];
-        new SecureRandom().nextBytes(rpc);
-        String config = """
-                metadata_dir = "/tmp/meta"
-                data_dir = "/tmp/data"
-                db_engine = "sqlite"
-                replication_factor = 1
-                rpc_bind_addr = "[::]:3901"
-                rpc_public_addr = "127.0.0.1:3901"
-                rpc_secret = "%s"
-
-                [s3_api]
-                s3_region = "garage"
-                api_bind_addr = "[::]:3900"
-                root_domain = ".s3.garage.localhost"
-                """.formatted(HexFormat.of().formatHex(rpc));
-        String image = composeImage("garage");
-        assertThat(image).contains("@sha256:");
-        garage = new GenericContainer<>(DockerImageName.parse(image)).withCopyToContainer(Transferable.of(config), "/etc/garage.toml")
-                .withExposedPorts(3900).waitingFor(Wait.forListeningPort());
-        garage.start();
-        exec("/garage", "layout", "assign", "-z", "dc1", "-c", "1G", awaitNodeId());
-        exec("/garage", "layout", "apply", "--version", "1");
-        String key = exec("/garage", "key", "create", "legacy-integration-test").getStdout();
-        credentials = new StorageCredentials(group(key, "Key ID:\\s*(\\S+)"), group(key, "Secret key:\\s*(\\S+)"));
-        for (String bucket : BUCKETS) {
-            exec("/garage", "bucket", "create", bucket);
-            exec("/garage", "bucket", "allow", "--read", "--write", "--owner", bucket, "--key", "legacy-integration-test");
-        }
-        Thread.sleep(2000); // layout propagation
-        settings = new StorageSettings(URI.create("http://" + garage.getHost() + ":" + garage.getMappedPort(3900)), "garage", true);
+        garage = GarageTestStore.start();
+        credentials = garage.createKey("legacy-integration-test");
+        garage.bucketsFor("legacy-integration-test", BUCKETS.toArray(String[]::new));
+        settings = garage.settings();
         resolver = new LayoutResolver(ENV, List.of(A, B, C, D, E),
                 t -> t.equals(C) ? new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason", "physical-isolation",
                         "storage.layout.approval-ref", "DEC-FICTIONAL-2"), 1) : null,
@@ -136,34 +90,8 @@ class S3StorageProviderGarageTest {
             adapter.close();
         }
         if (garage != null) {
-            garage.stop();
+            garage.close();
         }
-    }
-    static String awaitNodeId() throws Exception {
-        Pattern nodeId = Pattern.compile("([0-9a-f]{16})\\s");
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-        ExecResult last;
-        do {
-            last = garage.execInContainer("/garage", "status");
-            if (last.getExitCode() == 0) {
-                Matcher m = nodeId.matcher(last.getStdout());
-                if (m.find()) {
-                    return m.group(1);
-                }
-            }
-            Thread.sleep(500);
-        } while (System.nanoTime() < deadline);
-        throw new AssertionError("Garage node did not report its ID within 60 s: " + last.getStdout() + " " + last.getStderr());
-    }
-    static ExecResult exec(String... cmd) throws Exception {
-        ExecResult r = garage.execInContainer(cmd);
-        assertThat(r.getExitCode()).as("%s -> %s", String.join(" ", cmd), r.getStderr()).isZero();
-        return r;
-    }
-    static String group(String text, String regex) {
-        Matcher m = Pattern.compile(regex).matcher(text);
-        assertThat(m.find()).as(regex).isTrue();
-        return m.group(1);
     }
     static String sha(byte[] bytes) throws Exception {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));

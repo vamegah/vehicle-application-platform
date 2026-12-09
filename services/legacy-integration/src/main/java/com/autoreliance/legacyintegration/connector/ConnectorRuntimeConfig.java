@@ -33,12 +33,18 @@ public class ConnectorRuntimeConfig {
     @Bean
     @ConditionalOnProperty(name = {"VAULT_ADDR", "AUTORELIANCE_VAULT_AUTH_FILE"})
     public VaultCredentialSource vaultCredentialSource(Environment env) throws IOException {
+        return new VaultCredentialSource(vault(env));
+    }
+    /**
+     * A Vault client for {@code VAULT_ADDR} with the token from {@code AUTORELIANCE_VAULT_AUTH_FILE} (the legacy-integration token and its
+     * read-only policy); also used by the StorageProvider wiring (task 7.7b). The token is never logged.
+     */
+    public static VaultTemplate vault(Environment env) throws IOException {
         String token = Files.readString(Path.of(env.getRequiredProperty("AUTORELIANCE_VAULT_AUTH_FILE")), StandardCharsets.US_ASCII).strip();
         if (token.isEmpty()) {
             throw new IllegalStateException("the Vault token file is empty");
         }
-        VaultTemplate vault = new VaultTemplate(VaultEndpoint.from(URI.create(env.getRequiredProperty("VAULT_ADDR"))), new TokenAuthentication(token));
-        return new VaultCredentialSource(vault);
+        return new VaultTemplate(VaultEndpoint.from(URI.create(env.getRequiredProperty("VAULT_ADDR"))), new TokenAuthentication(token));
     }
     @Bean(destroyMethod = "close")
     @ConditionalOnProperty(name = {"KAFKA_BOOTSTRAP_SERVERS", "AUTORELIANCE_DB_LEGACY_INTEGRATION_RELAY_PASSWORD"})

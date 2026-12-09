@@ -206,6 +206,14 @@ public final class S3StorageProvider implements StorageProvider, AutoCloseable {
         older.sort(Comparator.comparing(ObjectInfo::lastModified).thenComparing(info -> info.location().key()));
         return older;
     }
+    /** Whether any object exists under the tenant's {@code <tenantId>/<role>/} prefix in its resolved bucket (one ListObjectsV2, max-keys 1). */
+    boolean hasAnyObject(UUID tenantId, BucketRole role) {
+        TenantLayout layout = layouts.layout(tenantId);
+        AwsRequestOverrideConfiguration creds = creds(tenantId);
+        ListObjectsV2Request request = ListObjectsV2Request.builder().bucket(layout.bucket(role)).prefix(layout.prefix(role)).maxKeys(1)
+                .overrideConfiguration(creds).build();
+        return call(() -> client.listObjectsV2(request)).contents().stream().anyMatch(o -> inPrefix(layout, role, o.key()));
+    }
     @Override
     public void close() {
         client.close();

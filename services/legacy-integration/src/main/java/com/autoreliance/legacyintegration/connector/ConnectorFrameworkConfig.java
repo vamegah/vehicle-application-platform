@@ -80,8 +80,11 @@ public class ConnectorFrameworkConfig {
             connector.configure(binder.bind("autoreliance.connectors.settings." + connector.name(), Bindable.mapOf(String.class, String.class))
                     .orElse(Map.of()));
         }
-        List<String> tenants = Arrays.stream(env.getProperty("autoreliance.connectors.tenants", "").split("[,\\s]+"))
+        return new ConnectorScheduler(runner, all, tenants(env));
+    }
+    /** The tenant IDs of {@code autoreliance.connectors.tenants}, canonical and distinct; also the StorageProvider's tenants (task 7.7b). */
+    public static List<String> tenants(Environment env) {
+        return Arrays.stream(env.getProperty("autoreliance.connectors.tenants", "").split("[,\\s]+"))
                 .filter(s -> !s.isBlank()).map(s -> UUID.fromString(s).toString()).distinct().toList();
-        return new ConnectorScheduler(runner, all, tenants);
     }
 }
