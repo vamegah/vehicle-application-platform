@@ -594,6 +594,20 @@ class ComposeSmoke(unittest.TestCase):
             key, event = events[0]
             self.assertEqual((event["tenantId"], event["payload"]["change"]), (tenant, "created"))
             self.assertEqual(key, f"{tenant}:{event['payload']['canonicalId']}")
+    def test_30_legacy_integration_projects_the_software_artifacts_data_readiness_resolved(self):
+        """Task 7.3b: the seed work orders go legacy-integration -> Kafka -> data-readiness, which publishes the software artifacts on
+        vehicle.identity.resolved; legacy-integration consumes them (group legacy-integration-identity) into its projection, per tenant."""
+        def count(tenant: str, calibration: str) -> int:
+            proc = self.psql_as("legacy_integration", f"BEGIN; SELECT set_config('app.tenant_id', '{tenant}', true); "
+                                f"SELECT count(*) FROM legacy_integration.identity_software_artifact WHERE calibration_id = '{calibration}'; COMMIT;")
+            numbers = [line for line in proc.stdout.splitlines() if line.strip().isdigit()]
+            return int(numbers[-1]) if numbers else -1
+        for tenant, calibration, other in ((TENANT_A, "FICT-CAL-A-BCM-7", TENANT_B), (TENANT_B, "FICT-CAL-B-GW-2", TENANT_A)):
+            deadline = time.monotonic() + 240
+            while count(tenant, calibration) != 1 and time.monotonic() < deadline:
+                time.sleep(5)
+            self.assertEqual(count(tenant, calibration), 1, f"{calibration} in the projection of its tenant")
+            self.assertEqual(count(other, calibration), 0, "and not in the other tenant's")
     def test_27_the_consumer_reads_only_the_text_bucket_and_holds_no_legacy_integration_credential(self):
         env = compose("exec", "-T", "data-readiness-consumer", "env").stdout
         for needle in ("LEGACY_INTEGRATION", "legacy_integration", "SECRET_ACCESS_KEY", "ACCESS_KEY_ID"):

@@ -224,7 +224,7 @@ class References(unittest.TestCase):
                     seen.add(address)
             self.assertEqual(seen, set(cl.SOURCE_INGESTION_TOPICS), context)
         own = {ch["address"] for _, _, ch, local in cl.channels(cl.ASYNCAPI_DIR / "legacy-integration.yaml") if local}
-        self.assertEqual(own, {"test.result.recorded", "dlt.legacy-integration-extraction"})
+        self.assertEqual(own, {"test.result.recorded", "dlt.legacy-integration-extraction", "dlt.legacy-integration-identity"})
         own = {ch["address"] for _, _, ch, local in cl.channels(cl.ASYNCAPI_DIR / "data-readiness.yaml") if local}
         self.assertEqual({a for a in own if not a.startswith("dlt.")}, {"vehicle.identity.resolved"})
 
@@ -285,6 +285,7 @@ class CatalogStructure(unittest.TestCase):
             "configuration-assurance-identity", "configuration-assurance-impact", "release-assurance-evidence",
             "audit-sink", "data-readiness-document", "data-readiness-erp-masterdata",
             "data-readiness-erp-purchaseorder", "data-readiness-mes-workorder", "data-readiness-mes-quality",
+            "legacy-integration-identity",  # task 7.3b: the software-artifact projection of the CI connectors
         })
         dlts = {a for a in topics if a.startswith("dlt.")}
         self.assertEqual(dlts, {f"dlt.{g}" for g in groups} | {"dlt.legacy-integration-extraction"})
