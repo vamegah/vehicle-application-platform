@@ -1,0 +1,72 @@
+package com.autoreliance.legacyintegration.storage;
+import java.time.Clock;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+/**
+ * The per-tenant storage layouts (task 7.7, ADR-018, ADR-021), read once when the resolver is built and never on a request. A tenant with
+ * no entry (or {@code storage.layout = shared}) is shared. {@code dedicated} needs {@code storage.layout.reason} (physical-isolation,
+ * cost-allocation, or retention-profile) and {@code storage.layout.approval-ref}; a dedicated entry without both, or any other value, is a
+ * configuration error and building the resolver fails (startup fails), as the design requires for legacy-integration. A tenant that was not
+ * loaded is refused ({@code LAYOUT_UNKNOWN_TENANT}): guessing shared for it could write into the wrong location.
+ */
+public final class LayoutResolver {
+    public static final Set<String> REASONS = Set.of("physical-isolation", "cost-allocation", "retention-profile");
+    private static final Pattern ENV = Pattern.compile("^[a-z0-9]{2,8}$");
+    /** One tenant's layout entry as read from {@code kv/tenants/<tenantId>/storage/layout}: its fields (or null when absent) and KV version. */
+    public record Entry(Map<String, String> fields, Integer version) {
+    }
+    @FunctionalInterface
+    public interface Source {
+        Entry read(UUID tenantId);
+    }
+    private final String env;
+    private final Map<UUID, TenantLayout> layouts = new LinkedHashMap<>();
+    public LayoutResolver(String env, Collection<UUID> tenants, Source source, Clock clock) {
+        if (env == null || !ENV.matcher(env).matches()) {
+            throw new IllegalArgumentException("the environment name is 2 to 8 lowercase letters or digits");
+        }
+        this.env = env;
+        for (UUID tenant : Set.copyOf(tenants)) {
+            Entry entry = source.read(tenant);
+            layouts.put(tenant, layoutOf(tenant, entry == null ? new Entry(null, null) : entry, clock));
+        }
+    }
+    private TenantLayout layoutOf(UUID tenant, Entry entry, Clock clock) {
+        Map<String, String> f = entry.fields() == null ? Map.of() : entry.fields();
+        String value = f.getOrDefault("storage.layout", "shared");
+        if (value.equals("shared")) {
+            return new TenantLayout(tenant, TenantLayout.Layout.SHARED, env, entry.version(), clock.instant(), null, null, null);
+        }
+        if (!value.equals("dedicated")) {
+            throw new IllegalStateException("tenant " + tenant + ": storage.layout must be shared or dedicated");
+        }
+        String reason = f.get("storage.layout.reason");
+        String approval = f.get("storage.layout.approval-ref");
+        if (reason == null || !REASONS.contains(reason)) {
+            throw new IllegalStateException("tenant " + tenant + ": a dedicated layout needs storage.layout.reason, one of " + REASONS);
+        }
+        if (approval == null || approval.isBlank()) {
+            throw new IllegalStateException("tenant " + tenant + ": a dedicated layout needs storage.layout.approval-ref");
+        }
+        return new TenantLayout(tenant, TenantLayout.Layout.DEDICATED, env, entry.version(), clock.instant(), reason, approval,
+                f.get("storage.layout.approved-at"));
+    }
+    /** The tenant's layout; {@link StorageException.Refused} LAYOUT_UNKNOWN_TENANT when it was not loaded. */
+    public TenantLayout layout(UUID tenant) {
+        TenantLayout layout = layouts.get(tenant);
+        if (layout == null) {
+            throw new StorageException.Refused("LAYOUT_UNKNOWN_TENANT", "the tenant is not in the layout registry; re-initialize the adapter");
+        }
+        return layout;
+    }
+    public Map<UUID, TenantLayout> snapshot() {
+        return Map.copyOf(layouts);
+    }
+    public String env() {
+        return env;
+    }
+}

@@ -51,16 +51,20 @@ class LegacyIntegrationIndependenceTest {
     @Test
     void anHttpClientExistsOnlyInTheCiConnectorPackage() throws Exception {
         // Task 7.3c: the Azure DevOps and Jenkins connectors call the tenant's own CI system with the JDK HttpClient (connector/ci/CiHttp).
-        // No other class of the service may hold an HTTP client: there is no HTTP call to another context on a data path (ADR-024).
+        // Task 7.7: the S3-compatible StorageProvider adapter (storage/) calls the object store through the AWS SDK and its pinned
+        // apache5 HTTP client. No other class of the service may hold an HTTP client or the AWS SDK: there is no HTTP call to another
+        // context on a data path (ADR-024).
         Path ci = SERVICE.resolve("src/main/java/com/autoreliance/legacyintegration/connector/ci");
+        Path storage = SERVICE.resolve("src/main/java/com/autoreliance/legacyintegration/storage");
         List<String> offenders = new ArrayList<>();
         for (Path f : files()) {
-            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main")) || f.startsWith(ci)) {
+            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main")) || f.startsWith(ci) || f.startsWith(storage)) {
                 continue;
             }
             String text = Files.readString(f);
             for (String client : List.of("java.net.http.HttpClient", "org.springframework.web.client.RestClient", "org.springframework.web.client.RestTemplate",
-                    "org.springframework.web.reactive.function.client.WebClient", "okhttp3", "org.apache.hc.client5")) {
+                    "org.springframework.web.reactive.function.client.WebClient", "okhttp3", "org.apache.hc.client5",
+                    "software.amazon.awssdk")) {
                 if (text.contains(client)) {
                     offenders.add(SERVICE.relativize(f) + ": " + client);
                 }

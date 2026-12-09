@@ -27,6 +27,19 @@
     <java.version>21</java.version>
   </properties>
 
+  <!-- Task 7.7a: the AWS SDK for Java v2 BOM (2.59.10, ledger row; approved by the user, Decision 3), so the s3 and apache5-client
+       artifacts below carry no version. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>2.59.10</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -66,6 +79,22 @@
       <groupId>org.springframework.vault</groupId>
       <artifactId>spring-vault-core</artifactId>
       <version>4.1.2</version>
+    </dependency>
+    <!-- Task 7.7a: the S3-compatible StorageProvider adapter (ADR-012, ADR-013). netty-nio-client is excluded so the HTTP client is the
+         pinned apache5-client. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>s3</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>apache5-client</artifactId>
     </dependency>
     <dependency>
       <groupId>org.postgresql</groupId>
