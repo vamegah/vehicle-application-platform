@@ -119,10 +119,14 @@ EOF
   chmod 0444 "$SERVICE_AUTH_DIR/data-readiness.tmp"
   mv -f "$SERVICE_AUTH_DIR/data-readiness.tmp" "$SERVICE_AUTH_DIR/data-readiness"
   log "wrote the data-readiness Vault token (policy data-readiness)"
-  # Task 7.2b: legacy-integration reads its connector credentials at run time and nothing else yet (the storage credentials and the
-  # layout come with its adapter, task 7.7). Read only; no path of another context.
+  # Task 7.2b: legacy-integration reads its connector credentials at run time. Task 7.7b: its read-write object-store adapter reads the
+  # settings, the tenant's own read-write credential, and the layout entry; kv/tenants/+/storage/data-readiness and
+  # kv/platform/storage/admin are deliberately absent. Read only; no path of another context.
   vault policy write legacy-integration - >/dev/null <<'EOF'
 path "kv/data/tenants/+/connectors/*" { capabilities = ["read"] }
+path "kv/data/platform/storage/settings" { capabilities = ["read"] }
+path "kv/data/tenants/+/storage/legacy-integration" { capabilities = ["read"] }
+path "kv/data/tenants/+/storage/layout" { capabilities = ["read"] }
 EOF
   vault token create -orphan -policy=legacy-integration -period=768h -display-name=legacy-integration -field=token > "$SERVICE_AUTH_DIR/legacy-integration.tmp"
   chmod 0444 "$SERVICE_AUTH_DIR/legacy-integration.tmp"

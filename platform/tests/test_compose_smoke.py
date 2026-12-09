@@ -284,8 +284,9 @@ class ComposeSmoke(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(vault_get(path, token)[0], 403)
 
-    def test_05d_legacy_integration_token_reads_only_its_connector_credentials(self):
-        # Task 7.2b: the legacy-integration token reads kv/tenants/+/connectors/* and nothing of another context or of the platform.
+    def test_05d_legacy_integration_token_reads_only_its_own_paths(self):
+        # Task 7.2b: the legacy-integration token reads kv/tenants/+/connectors/*; task 7.7b: and the storage settings, its own read-write
+        # storage credential, and the layout entry. Nothing of another context, and not the data-readiness credential.
         token = compose("exec", "-T", "legacy-integration", "cat", "/vault-token/legacy-integration").stdout.strip()
         self.assertTrue(token)
         root = self.env["VAULT_DEV_ROOT_TOKEN"]
@@ -294,7 +295,12 @@ class ComposeSmoke(unittest.TestCase):
                                          data=json.dumps({"data": {"username": "fictional", "password": secrets.token_hex(8)}}).encode())
         urllib.request.urlopen(request, timeout=10).close()
         self.assertEqual(vault_get(f"kv/data/{path}", token)[0], 200)
-        for denied in (f"kv/data/tenants/{TENANT_A}/storage/legacy-integration", f"kv/data/tenants/{TENANT_A}/storage/data-readiness",
+        for allowed in ("kv/data/platform/storage/settings", f"kv/data/tenants/{TENANT_A}/storage/legacy-integration",
+                        f"kv/data/tenants/{TENANT_B}/storage/legacy-integration", f"kv/data/tenants/{TENANT_A}/storage/layout",
+                        f"kv/data/tenants/{TENANT_B}/storage/layout"):
+            with self.subTest(path=allowed):
+                self.assertEqual(vault_get(allowed, token)[0], 200)
+        for denied in (f"kv/data/tenants/{TENANT_A}/storage/data-readiness", f"kv/data/tenants/{TENANT_B}/storage/data-readiness",
                        "kv/data/platform/postgres/legacy_integration", "kv/data/platform/redis/broker", f"kv/data/tenants/{TENANT_A}/identity/hmac",
                        "transit/keys/internal-principal"):
             with self.subTest(path=denied):
