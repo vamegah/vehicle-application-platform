@@ -1,6 +1,7 @@
 package com.autoreliance.legacyintegration.acl;
 import com.autoreliance.legacyintegration.connector.LegacyRecord;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -18,10 +19,18 @@ public interface AclMapper {
     Set<String> kinds();
     /** Translates one record; throws {@link RecordRejected} with a stable reason when it cannot. */
     Mapped map(LegacyRecord record) throws RecordRejected;
-    /** The contract payload and the naturalKey segments after the source system (trimmed by Keys.naturalKey, which rejects an empty one). */
-    record Mapped(String topic, ObjectNode payload, List<String> keySegments) {
+    /**
+     * The contract payload, the naturalKey segments after the source system (trimmed by Keys.naturalKey, which rejects an empty one), and the
+     * references the publisher resolves before the event is complete (task 7.3c: the software-artifact triple of a test result; empty for
+     * the four ERP and MES topics).
+     */
+    record Mapped(String topic, ObjectNode payload, List<String> keySegments, Map<String, String> references) {
         public Mapped {
             keySegments = List.copyOf(keySegments);
+            references = Map.copyOf(references);
+        }
+        public Mapped(String topic, ObjectNode payload, List<String> keySegments) {
+            this(topic, payload, keySegments, Map.of());
         }
     }
 }

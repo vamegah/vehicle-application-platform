@@ -118,7 +118,18 @@ class AntiCorruptionLayerTest {
                 Arguments.of(workOrder("WO-1", "WO_NO", " "), "missing-column:wo_no"),
                 Arguments.of(inspection("INS-1", "RESULT_CD", "?"), "unmapped-code:result_cd"),
                 Arguments.of(inspection("INS-1", "STATION_ID", List.of("x")), "malformed-column:station_id"),
-                Arguments.of(LegacyRecord.of("FICTIONAL-ERP", "erp.unknown", Map.of("A", "1")), "unknown-kind"));
+                Arguments.of(LegacyRecord.of("FICTIONAL-ERP", "erp.unknown", Map.of("A", "1")), "unknown-kind"),
+                // task 7.3c: the CI test results
+                Arguments.of(ci("OUTCOME", "Flaky"), "unmapped-code:outcome"),
+                Arguments.of(ci("ENVIRONMENT", "prod"), "unmapped-code:environment"),
+                Arguments.of(ci("FINISHED", "yesterday"), "malformed-column:finished"),
+                Arguments.of(ci("ECU", null), "missing-column:ecu"));
+    }
+    static LegacyRecord ci(String column, Object value) {
+        Map<String, Object> c = new java.util.HashMap<>(Map.of("RUN_ID", "9001", "CASE_ID", "Fict.Case", "OUTCOME", "Passed", "FINISHED",
+                "2026-11-10T10:00:00Z", "ENVIRONMENT", "ci", "ECU", "FICT-ECU", "FW", "1.0.0", "CAL", "FICT-CAL"));
+        c.put(column, value);
+        return LegacyRecord.of("azure-devops", "ci.azure-devops.test-result", c);
     }
     @ParameterizedTest
     @MethodSource("rejections")
@@ -133,10 +144,10 @@ class AntiCorruptionLayerTest {
         assertThatThrownBy(() -> Keys.naturalKey("FICTIONAL-ERP", "part", " ", "PL01")).isInstanceOf(IllegalArgumentException.class);
     }
     @Test
-    void theFourMappersCoverTheFourTopicsAndEveryKindOnce() {
-        assertThat(AntiCorruptionLayer.MAPPERS.stream().map(AclMapper::topic).toList())
-                .containsExactly("erp.masterdata.changed", "erp.purchaseorder.updated", "mes.workorder.reported", "mes.quality.inspection.recorded");
-        assertThat(AntiCorruptionLayer.MAPPERS.stream().flatMap(m -> m.kinds().stream()).toList()).doesNotHaveDuplicates().hasSize(5);
+    void theMappersCoverTheFourErpAndMesTopicsAndTestResultsAndEveryKindOnce() {
+        assertThat(AntiCorruptionLayer.MAPPERS.stream().map(AclMapper::topic).toList()).containsExactly("erp.masterdata.changed",
+                "erp.purchaseorder.updated", "mes.workorder.reported", "mes.quality.inspection.recorded", "test.result.recorded");
+        assertThat(AntiCorruptionLayer.MAPPERS.stream().flatMap(m -> m.kinds().stream()).toList()).doesNotHaveDuplicates().hasSize(7);
         assertThat(CanonicalJson.contentHash(JSON.createObjectNode())).hasSize(64);
     }
 }

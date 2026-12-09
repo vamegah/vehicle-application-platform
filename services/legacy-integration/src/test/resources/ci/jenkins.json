@@ -1,0 +1,25 @@
+{
+  "_comment": "FICTIONAL recorded responses of the Jenkins JSON API (task 7.3c), keyed by request URI. No real server, job, build, or test.",
+  "/job/fict-firmware/api/json?tree=name": {"name": "fict-firmware"},
+  "/job/fict-firmware/api/json?tree=builds[number,result,timestamp,duration,actions[parameters[name,value]]]": {
+    "builds": [
+      {"number": 43, "result": null, "timestamp": 1794830400000, "duration": 0, "actions": []},
+      {"number": 42, "result": "SUCCESS", "timestamp": 1794826800000, "duration": 60000, "actions": [
+        {"parameters": [{"name": "AR_ECU", "value": "FICT-ECU-JEN"}, {"name": "AR_FIRMWARE_VERSION", "value": "2.0.1"},
+                        {"name": "AR_CALIBRATION_ID", "value": "FICT-CAL-JEN-1"}]}]},
+      {"number": 41, "result": "UNSTABLE", "timestamp": 1794823200000, "duration": 120000, "actions": [
+        {"_class": "hudson.model.CauseAction"},
+        {"parameters": [{"name": "AR_ECU", "value": "FICT-ECU-JEN"}, {"name": "AR_FIRMWARE_VERSION", "value": "2.0.1"},
+                        {"name": "AR_CALIBRATION_ID", "value": "FICT-CAL-JEN-1"}, {"name": "GIT_COMMIT", "value": "fict00000000000000000000000000000000000b1"}]}]}
+    ]
+  },
+  "/job/fict-firmware/41/testReport/api/json": {
+    "suites": [
+      {"name": "FictTelematicsSuite", "cases": [
+        {"className": "fict.telematics.Uplink", "name": "sendsHeartbeat", "status": "PASSED", "duration": 0.42},
+        {"className": "fict.telematics.Uplink", "name": "retriesOnLoss", "status": "REGRESSION", "duration": 1.5},
+        {"className": "fict.telematics.Uplink", "name": "rotatesKeys", "status": "SKIPPED", "duration": 0.0}
+      ]}
+    ]
+  }
+}

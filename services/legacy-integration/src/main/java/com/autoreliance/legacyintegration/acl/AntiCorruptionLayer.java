@@ -6,11 +6,11 @@ import java.util.Map;
 /**
  * The Anti_Corruption_Layer of legacy-integration (task 7.2a, Req 3.12): every legacy record goes through exactly one mapper, chosen by its
  * kind, before anything leaves the context. A kind with no mapper is rejected ({@code unknown-kind}). The four mappers cover the four ERP
- * and MES topics and nothing else.
+ * and MES topics; the fifth, task 7.3c, covers test.result.recorded of the CI connectors.
  */
 public final class AntiCorruptionLayer {
     public static final List<AclMapper> MAPPERS = List.of(new ErpMasterdataMapper(), new ErpPurchaseOrderMapper(), new MesWorkOrderMapper(),
-            new MesQualityInspectionMapper());
+            new MesQualityInspectionMapper(), new CiTestResultMapper());
     private final Map<String, AclMapper> byKind = new HashMap<>();
     public AntiCorruptionLayer() {
         this(MAPPERS);

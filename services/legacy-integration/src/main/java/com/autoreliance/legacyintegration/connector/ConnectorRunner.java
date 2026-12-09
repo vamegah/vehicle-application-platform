@@ -4,6 +4,7 @@ import com.autoreliance.events.TraceHeaders.TraceContext;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
 import com.autoreliance.legacyintegration.acl.AclMapper;
 import com.autoreliance.legacyintegration.acl.AntiCorruptionLayer;
+import com.autoreliance.legacyintegration.acl.CiTestResultMapper;
 import com.autoreliance.legacyintegration.acl.RecordRejected;
 import com.autoreliance.outbox.OutboxWriter;
 import java.security.SecureRandom;
@@ -11,6 +12,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -53,6 +55,8 @@ public final class ConnectorRunner {
     private final Backoff backoff;
     private final Clock clock;
     private final SourceEventPublisher publisher = new SourceEventPublisher();
+    private final TestResultPublisher testResults = new TestResultPublisher();
+    private Duration pendingMaxAge = Duration.ofHours(24);
     private final CheckpointStore checkpoints = new CheckpointStore();
     private final OutboxWriter outbox = new OutboxWriter(SCHEMA);
     private final Set<String> running = ConcurrentHashMap.newKeySet();
@@ -63,6 +67,11 @@ public final class ConnectorRunner {
         this.credentials = credentials;
         this.backoff = backoff;
         this.clock = clock;
+    }
+    /** How long a CI test result may wait for its software artifact in the identity projection (default 24 h). */
+    public ConnectorRunner withPendingMaxAge(Duration maxAge) {
+        this.pendingMaxAge = maxAge;
+        return this;
     }
     /** Runs the connector for the tenant now; empty when a run of the same connector and tenant is still going. */
     public Optional<RunSummary> trigger(Connector connector, String tenantId) {
@@ -80,7 +89,7 @@ public final class ConnectorRunner {
     private RunSummary run(Connector connector, String tenantId) {
         UUID runId = UUID.randomUUID();
         TraceContext trace = newTrace();
-        long[] counts = new long[4]; // read, published, unchanged, rejected
+        long[] counts = new long[6]; // read, published, unchanged, rejected, deferred, expired
         RunSummary.Outcome outcome;
         String reason = null;
         try {
@@ -105,6 +114,10 @@ public final class ConnectorRunner {
                 connector.testConnection(credential);
                 return null;
             });
+            TestResultPublisher.Retry retried = tx.inTenant(tenantId, c -> testResults.retryPending(c, tenantId, connector.name(), pendingMaxAge,
+                    clock.instant(), timestamp(clock.instant()), trace));
+            counts[1] += retried.published();
+            counts[5] += retried.expired();
             for (int batches = 0; ; batches++) {
                 if (batches >= MAX_BATCHES_PER_RUN) {
                     throw new IllegalStateException("batch limit");
@@ -138,7 +151,8 @@ public final class ConnectorRunner {
             outcome = RunSummary.Outcome.FAILED;
             reason = "internal-error";
         }
-        RunSummary summary = new RunSummary(runId, tenantId, connector.name(), outcome, counts[0], counts[1], counts[2], counts[3], reason);
+        RunSummary summary = new RunSummary(runId, tenantId, connector.name(), outcome, counts[0], counts[1], counts[2], counts[3], reason,
+                counts[4], counts[5]);
         try {
             tx.inTenant(tenantId, c -> {
                 finish(c, summary, trace);
@@ -163,12 +177,17 @@ public final class ConnectorRunner {
     private void applyBatch(Connection c, Connector connector, String tenantId, Connector.Batch batch, TraceContext trace, long[] counts)
             throws SQLException {
         String extractedAt = timestamp(clock.instant());
-        long read = 0, published = 0, unchanged = 0, rejected = 0;
+        long read = 0, published = 0, unchanged = 0, rejected = 0, deferred = 0;
         for (LegacyRecord record : batch.records()) {
             read++;
             try {
                 AclMapper.Mapped mapped = acl.translate(record);
-                if (publisher.publish(c, tenantId, record, mapped, connector.sourceProvidesVersions(), extractedAt, trace)
+                if (mapped.topic().equals(CiTestResultMapper.TOPIC)) {
+                    TestResultPublisher.Result r = testResults.publish(c, tenantId, connector.name(), mapped, extractedAt, trace);
+                    published += r == TestResultPublisher.Result.PUBLISHED ? 1 : 0;
+                    unchanged += r == TestResultPublisher.Result.UNCHANGED ? 1 : 0;
+                    deferred += r == TestResultPublisher.Result.DEFERRED ? 1 : 0;
+                } else if (publisher.publish(c, tenantId, record, mapped, connector.sourceProvidesVersions(), extractedAt, trace)
                         == SourceEventPublisher.Result.PUBLISHED) {
                     published++;
                 } else {
@@ -184,6 +203,7 @@ public final class ConnectorRunner {
         counts[1] += published;
         counts[2] += unchanged;
         counts[3] += rejected;
+        counts[4] += deferred;
     }
     private void finish(Connection c, RunSummary s, TraceContext trace) throws SQLException {
         ObjectNode recordCounts = JSON.createObjectNode();
@@ -192,6 +212,8 @@ public final class ConnectorRunner {
         recordCounts.put("unchanged", s.unchanged());
         recordCounts.put("rejected", s.rejected());
         recordCounts.put("failed", s.outcome() == RunSummary.Outcome.FAILED ? 1 : 0);
+        recordCounts.put("deferred", s.deferred());
+        recordCounts.put("expired", s.expired());
         try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".connector_run SET finished_at = ?, outcome = ?, "
                 + "record_counts = ?::jsonb WHERE id = ?")) {
             ps.setObject(1, java.sql.Timestamp.from(clock.instant()));

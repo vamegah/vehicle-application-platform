@@ -10,7 +10,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Task 7.2b repository tests (no database, no Docker): legacy-integration reaches data-readiness only through Kafka (ADR-008, ADR-024).
  * No file of the service holds a data-readiness URL, host and port, base-URL setting, route, or generated client; the only exception
- * allowed by the design is the registered /admin/* cache-read client of task 7.15, which does not exist yet, so there is none. And no Pact
+ * allowed by the design is the registered /admin/* cache-read client of task 7.15, which does not exist yet, so there is none. An HTTP
+ * client exists only in the CI connector package, which calls the tenant's own CI system (task 7.3c). And no Pact
  * pair between the two contexts exists in contracts/pact-pairs.yaml. (The class name avoids "Pact": the pact-pairs CI check counts
  * *Pact*Test.java files of this service as provider tests.)
  */
@@ -48,10 +49,13 @@ class LegacyIntegrationIndependenceTest {
         assertThat(files()).isNotEmpty();
     }
     @Test
-    void theServiceCodeUsesNoHttpClientToAnotherContext() throws Exception {
+    void anHttpClientExistsOnlyInTheCiConnectorPackage() throws Exception {
+        // Task 7.3c: the Azure DevOps and Jenkins connectors call the tenant's own CI system with the JDK HttpClient (connector/ci/CiHttp).
+        // No other class of the service may hold an HTTP client: there is no HTTP call to another context on a data path (ADR-024).
+        Path ci = SERVICE.resolve("src/main/java/com/autoreliance/legacyintegration/connector/ci");
         List<String> offenders = new ArrayList<>();
         for (Path f : files()) {
-            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main"))) {
+            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main")) || f.startsWith(ci)) {
                 continue;
             }
             String text = Files.readString(f);
