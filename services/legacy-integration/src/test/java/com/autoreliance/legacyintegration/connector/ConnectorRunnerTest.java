@@ -334,7 +334,7 @@ class ConnectorRunnerTest {
         assertThat(one.extractedFrom).hasSize(2);
     }
     @Test
-    void theOnlySchedulerUsesAreTheConnectorTickAndTheOutboxRelayAndNoDistributedLockLibraryExists() throws Exception {
+    void theOnlySchedulerUsesAreTheConnectorTickTheOutboxRelayAndDocumentDiscoveryAndNoDistributedLockLibraryExists() throws Exception {
         Path service = Path.of("").toAbsolutePath();
         List<Path> sources;
         try (Stream<Path> files = Files.walk(service.resolve("src/main"))) {
@@ -346,7 +346,7 @@ class ConnectorRunnerTest {
             scheduled += text.split("@scheduled\\(", -1).length - 1;
             assertThat(text).as(f.toString()).doesNotContain("net.javacrumbs.shedlock").doesNotContain("org.quartz").doesNotContain("@schedulerlock");
         }
-        assertThat(scheduled).as("ConnectorScheduler.tick and OutboxRelayJob.publish").isEqualTo(2);
+        assertThat(scheduled).as("ConnectorScheduler.tick, OutboxRelayJob.publish, and DocumentDiscoveryJob.tick (task 7.5a)").isEqualTo(3);
         String pom = Files.readString(service.resolve("pom.xml")).toLowerCase();
         assertThat(pom).doesNotContain("shedlock").doesNotContain("quartz").doesNotContain("redbeat");
     }

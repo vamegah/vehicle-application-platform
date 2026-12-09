@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 /**
- * The second and last scheduled job of legacy-integration (task 7.2b, ADR-009): publishes the pending outbox rows (the ERP and MES source
+ * The second scheduled job of legacy-integration (the third is document discovery, task 7.5a) (task 7.2b, ADR-009): publishes the pending outbox rows (the ERP and MES source
  * events and the audit events) to Kafka with the shared OutboxRelay, as the legacy_integration_relay role, with an idempotent producer.
  * A failed pass is logged and retried on the next tick; it never fails the health check. Events leave the context only this way: there is
  * no data-path HTTP call to data-readiness (ADR-008, ADR-024).
