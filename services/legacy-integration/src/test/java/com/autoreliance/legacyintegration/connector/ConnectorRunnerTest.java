@@ -198,6 +198,26 @@ class ConnectorRunnerTest {
         assertThat(versions.get(1).get("payload").get("description").asString()).isEqualTo("Revised");
     }
     @Test
+    void aRevertInsideOneBatchPublishesOnlyTheLastVersionAndDoesNotFailTheBatch() {
+        // Task 7.4 (found by Property 7): A, B, A of one record in one batch used to give the two A events the same eventId.
+        String tag = uniqueName("AB");
+        RunSummary s = run(new FakeConnector(uniqueName("fake-revert"), false, Map.of("null", batch("1", true, material(tag, "MAT_DESC", "A"),
+                material(tag, "MAT_DESC", "B"), material(tag, "MAT_DESC", "A")))), TENANT_A);
+        assertThat(List.of(s.outcome(), s.read(), s.published(), s.unchanged())).containsExactly(RunSummary.Outcome.SUCCEEDED, 3L, 1L, 2L);
+        List<JsonNode> events = sourceEvents(TENANT_A, "FICTIONAL-ERP|part|" + tag);
+        assertThat(events).hasSize(1);
+        assertThat(events.get(0).get("payload").get("description").asString()).isEqualTo("A");
+    }
+    @Test
+    void aRevertAcrossBatchesWithAClockThatDoesNotMoveGetsStrictlyLaterExtractionTimes() {
+        String tag = uniqueName("ABA");
+        RunSummary s = run(new FakeConnector(uniqueName("fake-revert-batches"), false, Map.of("null", batch("1", false, material(tag, "MAT_DESC", "A")),
+                "1", batch("2", false, material(tag, "MAT_DESC", "B")), "2", batch("3", true, material(tag, "MAT_DESC", "A")))), TENANT_A);
+        assertThat(List.of(s.outcome(), s.published())).containsExactly(RunSummary.Outcome.SUCCEEDED, 3L);
+        List<String> times = sourceEvents(TENANT_A, "FICTIONAL-ERP|part|" + tag).stream().map(e -> e.get("extractedAt").asString()).toList();
+        assertThat(times).containsExactly("2026-11-02T09:00:05.123Z", "2026-11-02T09:00:05.124Z", "2026-11-02T09:00:05.125Z");
+    }
+    @Test
     void anInterruptedRunResumesFromItsLastCommittedCheckpoint() {
         String tag = uniqueName("R");
         FakeConnector c = new FakeConnector(uniqueName("fake-mes"), false, Map.of(
