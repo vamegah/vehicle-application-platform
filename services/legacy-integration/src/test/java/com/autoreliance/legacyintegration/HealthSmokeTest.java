@@ -30,7 +30,8 @@ class HealthSmokeTest {
     static final String SCHEMA = "legacy_integration";
     // Task 7.1: the domain tables of V3 (LegacyIntegrationSchemaTest covers them in detail).
     static final List<String> BASELINE_TABLES = List.of("outbox", "connector_checkpoint", "connector_run", "document", "document_extraction",
-            "source_record_published", "inbox_event", "identity_software_artifact", "seed_erp_material", "seed_erp_vendor", "seed_erp_purchase_order", "seed_erp_purchase_order_item",
+            "source_record_published", "inbox_event", "identity_software_artifact", "test_result_published",
+            "test_result_pending", "seed_erp_material", "seed_erp_vendor", "seed_erp_purchase_order", "seed_erp_purchase_order_item",
             "seed_mes_work_order", "seed_mes_work_order_software", "seed_mes_quality_inspection", "seed_mes_inspection_defect");
 
     @DynamicPropertySource
