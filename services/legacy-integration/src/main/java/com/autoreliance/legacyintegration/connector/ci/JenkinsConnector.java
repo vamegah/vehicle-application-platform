@@ -23,6 +23,10 @@ public final class JenkinsConnector implements Connector {
     public static final String NAME = "jenkins";
     private Map<String, String> settings = Map.of();
     @Override
+    public String kind() {
+        return "jenkins";
+    }
+    @Override
     public String name() {
         return NAME;
     }

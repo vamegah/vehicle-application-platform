@@ -235,6 +235,13 @@ class ConnectorRunnerTest {
         assertThat(List.of(resumed.outcome(), resumed.published())).containsExactly(RunSummary.Outcome.SUCCEEDED, 1L);
         assertThat(sourceEvents(TENANT_A, "FICTIONAL-MES|PL01|" + tag)).hasSize(2);
         assertThat(audit(TENANT_A, interrupted.runId()).get("payload").get("details").get("failureReason").asString()).isEqualTo("connection-failed");
+        // Task 7.6: the run rows carry what the REST contract reports: the failure reason of the failed run, and the resumption of the next.
+        assertThat(runRow(interrupted.runId())).containsEntry("failure_reason", "connection-failed").containsEntry("resumed_from_checkpoint", false);
+        assertThat(runRow(resumed.runId())).containsEntry("failure_reason", null).containsEntry("resumed_from_checkpoint", true);
+    }
+    Map<String, Object> runRow(java.util.UUID runId) {
+        return query(TENANT_A, conn -> new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(conn, true))
+                .queryForMap("SELECT failure_reason, resumed_from_checkpoint FROM " + SCHEMA + ".connector_run WHERE id = ?", runId));
     }
     @Test
     void sourceRecordVersionIsSetOnlyAndAlwaysWhenTheSourceProvidesOne() {

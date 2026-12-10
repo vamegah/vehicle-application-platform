@@ -746,7 +746,7 @@ export interface components {
             /** @enum {string} */
             kind: "erp" | "mes" | "document" | "azure-devops" | "jenkins" | "sample";
             enabled: boolean;
-            /** @description Polling schedule (Spring cron expression). Runs on the single legacy-integration replica (ADR-009). */
+            /** @description Polling schedule: a Spring cron expression or a fixed delay between runs as an ISO-8601 duration (for example PT5M). Runs on the single legacy-integration replica (ADR-009). */
             schedule: string;
             /** Format: date-time */
             lastRunAt?: string | null;

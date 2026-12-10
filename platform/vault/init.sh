@@ -121,12 +121,16 @@ EOF
   log "wrote the data-readiness Vault token (policy data-readiness)"
   # Task 7.2b: legacy-integration reads its connector credentials at run time. Task 7.7b: its read-write object-store adapter reads the
   # settings, the tenant's own read-write credential, and the layout entry; kv/tenants/+/storage/data-readiness and
-  # kv/platform/storage/admin are deliberately absent. Read only; no path of another context.
+  # kv/platform/storage/admin are deliberately absent. Task 7.6: its REST API verifies the Internal_Principal against the public keys
+  # of the transit key internal-principal (never the signing operation) and signs cursors with the cursor key. Read only; no path of
+  # another context.
   vault policy write legacy-integration - >/dev/null <<'EOF'
 path "kv/data/tenants/+/connectors/*" { capabilities = ["read"] }
 path "kv/data/platform/storage/settings" { capabilities = ["read"] }
 path "kv/data/tenants/+/storage/legacy-integration" { capabilities = ["read"] }
 path "kv/data/tenants/+/storage/layout" { capabilities = ["read"] }
+path "transit/keys/internal-principal" { capabilities = ["read"] }
+path "kv/data/platform/api/cursor-signing" { capabilities = ["read"] }
 EOF
   vault token create -orphan -policy=legacy-integration -period=768h -display-name=legacy-integration -field=token > "$SERVICE_AUTH_DIR/legacy-integration.tmp"
   chmod 0444 "$SERVICE_AUTH_DIR/legacy-integration.tmp"

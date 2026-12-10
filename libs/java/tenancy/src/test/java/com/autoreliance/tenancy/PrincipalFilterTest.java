@@ -59,6 +59,9 @@ class PrincipalFilterTest {
         assertThat(r.response().getStatus()).isEqualTo(status);
         assertThat(r.response().getContentType()).isEqualTo("application/problem+json");
         assertThat(r.problem().get("status").asInt()).isEqualTo(status);
+        // The contract's Problem schema: the platform type URI and a correlationId (task 7.6).
+        assertThat(r.problem().get("type").asString()).isEqualTo("https://errors.autoreliance.example/" + (status == 401 ? "unauthorized" : "forbidden"));
+        assertThat(java.util.UUID.fromString(r.problem().get("correlationId").asString()).toString()).isEqualTo(r.problem().get("correlationId").asString());
     }
 
     @Test

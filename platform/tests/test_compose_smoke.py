@@ -297,12 +297,14 @@ class ComposeSmoke(unittest.TestCase):
         self.assertEqual(vault_get(f"kv/data/{path}", token)[0], 200)
         for allowed in ("kv/data/platform/storage/settings", f"kv/data/tenants/{TENANT_A}/storage/legacy-integration",
                         f"kv/data/tenants/{TENANT_B}/storage/legacy-integration", f"kv/data/tenants/{TENANT_A}/storage/layout",
-                        f"kv/data/tenants/{TENANT_B}/storage/layout"):
+                        f"kv/data/tenants/{TENANT_B}/storage/layout",
+                        # Task 7.6: the REST API's principal verification keys and cursor key.
+                        "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing"):
             with self.subTest(path=allowed):
                 self.assertEqual(vault_get(allowed, token)[0], 200)
         for denied in (f"kv/data/tenants/{TENANT_A}/storage/data-readiness", f"kv/data/tenants/{TENANT_B}/storage/data-readiness",
                        "kv/data/platform/postgres/legacy_integration", "kv/data/platform/redis/broker", f"kv/data/tenants/{TENANT_A}/identity/hmac",
-                       "transit/keys/internal-principal"):
+                       f"transit/keys/tenant-{TENANT_A}"):
             with self.subTest(path=denied):
                 self.assertEqual(vault_get(denied, token)[0], 403)
     def test_05_storage_settings_and_per_tenant_credentials(self):
@@ -646,7 +648,9 @@ class ComposeSmoke(unittest.TestCase):
         self.assertFalse(self.topic_has("dlt.legacy-integration-extraction", "service-bulletins/FICT-SB-"), "no fixture was dead-lettered")
     def test_32_legacy_integration_extracts_and_publishes_with_data_readiness_stopped(self):
         """Task 7.5c: with every data-readiness service stopped, a new FICTIONAL PDF dropped into the mounted source directory is discovered,
-        extracted, and published on document.text.extracted; legacy-integration makes no call to data-readiness on its data path."""
+        extracted, and published on document.text.extracted; legacy-integration makes no call to data-readiness on its data path. Task 7.6,
+        the reverse: then, with legacy-integration stopped, data-readiness starts and consumes that previously published event into
+        vehicle.identity.resolved."""
         fixtures = self.fictional_pdf()
         marker = f"FICT-SMOKE-{uuid.uuid4().hex[:10].upper()}"
         directory = fixtures.FIXTURES / TENANT_A / f"smoke-{marker.lower()}"
@@ -656,12 +660,23 @@ class ComposeSmoke(unittest.TestCase):
             self.assertEqual(states["data-readiness-consumer"].get("State"), "exited")
             self.assertEqual(states["legacy-integration"].get("State"), "running")
             directory.mkdir(parents=True)
-            (directory / "notice.pdf").write_bytes(fixtures.pdf_bytes([f"FICTIONAL smoke notice {marker} (seed data, not real)"]))
+            vin = "".join(secrets.choice("ABCDEFGHJKLMNPRSTUVWXYZ0123456789") for _ in range(17))
+            (directory / "notice.pdf").write_bytes(fixtures.pdf_bytes(fixtures.bulletin(marker, vin, marker)))
             deadline = time.monotonic() + 240
             while not self.topic_has("document.text.extracted", marker) and time.monotonic() < deadline:
                 time.sleep(5)
             self.assertTrue(self.topic_has("document.text.extracted", marker), "extracted and published while data-readiness is stopped")
             self.assertEqual(service_states()["legacy-integration"].get("State"), "running")
+            compose("stop", "legacy-integration")
+            compose("start", "data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer")
+            states = service_states()
+            self.assertEqual(states["legacy-integration"].get("State"), "exited")
+            events, deadline = [], time.monotonic() + 240
+            while not events and time.monotonic() < deadline:
+                events = identity_events(marker)
+                time.sleep(0 if events else 5)
+            self.assertEqual(len(events), 1, "data-readiness consumed the event published while it was stopped")
+            self.assertEqual(events[0][1]["tenantId"], TENANT_A)
         finally:
             for f in directory.glob("*"):
                 f.unlink()
