@@ -2,6 +2,8 @@ package com.autoreliance.legacyintegration.extraction;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
 import com.autoreliance.legacyintegration.connector.ConnectorFrameworkConfig;
 import com.autoreliance.legacyintegration.storage.StorageProvider;
+import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.UUID;
@@ -21,6 +23,7 @@ import org.springframework.core.env.Environment;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "autoreliance.env")
 public class ExtractionConfig {
+    public static final String TRANSIENT_EXHAUSTED_METRIC = "legacy_integration_extraction_transient_exhausted";
     @Bean
     public ExtractionSettings extractionSettings(Environment env) {
         return ExtractionSettings.from(env);
@@ -28,12 +31,16 @@ public class ExtractionConfig {
     @Bean
     @ConditionalOnProperty(name = "extraction.worker.enabled", havingValue = "true", matchIfMissing = true)
     public ExtractionWorker extractionWorker(@Qualifier(LegacyIntegrationPersistence.DATA_SOURCE) DataSource dataSource,
-            ObjectProvider<StorageProvider> storage, ExtractionSettings settings, Environment env) {
+            ObjectProvider<StorageProvider> storage, ExtractionSettings settings, ObjectProvider<MeterRegistry> metrics, Environment env) {
         StorageProvider provider = storage.getIfAvailable(() -> {
             throw new IllegalStateException("the extraction worker needs the StorageProvider");
         });
-        return new ExtractionWorker(dataSource, provider, new PdfBoxTextExtractor(), settings,
+        ExtractionWorker worker = new ExtractionWorker(dataSource, provider, new PdfBoxTextExtractor(), settings,
                 ConnectorFrameworkConfig.tenants(env).stream().map(UUID::fromString).toList(), Clock.systemUTC(),
                 Path.of(env.getProperty("extraction.temp-dir", System.getProperty("java.io.tmpdir"))));
+        // The alert signal of the bounded transient retry: jobs failed as storage-unavailable after the whole retry budget.
+        metrics.ifAvailable(registry -> FunctionCounter.builder(TRANSIENT_EXHAUSTED_METRIC, worker, ExtractionWorker::transientExhausted)
+                .description("Extraction jobs failed as storage-unavailable after the transient retry budget").register(registry));
+        return worker;
     }
 }

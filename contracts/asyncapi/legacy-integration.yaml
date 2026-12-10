@@ -329,6 +329,11 @@ components:
             - too-many-pages
             - timeout
             - text-too-large
+            - storage-unavailable
+          description: >-
+            Why the document was not extracted. The first six are poison-PDF reasons, each counted toward the
+            attempt limit. storage-unavailable (added 2026-12-10) means the object store or the database stayed
+            unavailable for the whole transient retry budget (default 24 hours); the PDF itself may be fine.
         attempts:
           type: integer
           minimum: 1

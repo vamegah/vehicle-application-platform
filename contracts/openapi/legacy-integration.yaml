@@ -318,7 +318,10 @@ components:
               minimum: 0
             failureReason:
               type: [string, 'null']
-              enum: [corrupt, encrypted, too-large, too-many-pages, timeout, text-too-large, null]
+              enum: [corrupt, encrypted, too-large, too-many-pages, timeout, text-too-large, storage-unavailable, null]
+              description: >-
+                Set when status is failed. storage-unavailable: the object store or the database stayed unavailable for the
+                whole transient retry budget (default 24 hours).
             pageCount:
               type: [integer, 'null']
               minimum: 0

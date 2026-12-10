@@ -123,7 +123,8 @@ class ExtractionWorkerTest {
         return StorageInitializer.initialize(ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
     }
     static ExtractionSettings fast() {
-        return ExtractionSettings.DEFAULTS.withPollInterval(Duration.ofMillis(50)).withAttempts(2, Duration.ZERO);
+        return ExtractionSettings.DEFAULTS.withPollInterval(Duration.ofMillis(50)).withAttempts(2, Duration.ZERO)
+                .withTransientBudget(Duration.ofHours(24), Duration.ofMillis(200));
     }
     ExtractionWorker worker(StorageProvider storage, PdfTextExtractor extractor, ExtractionSettings settings, UUID... tenants) {
         ExtractionWorker worker = new ExtractionWorker(contextDs, storage, extractor, settings, List.of(tenants), Clock.systemUTC(), temp);
@@ -492,6 +493,144 @@ class ExtractionWorkerTest {
         down.set(false);
         await("extraction", settled(tenant, 1));
         assertThat(extraction(tenant, "flaky.pdf").status()).isEqualTo("extracted");
+    }
+    /** Real time plus an offset the test moves forward. */
+    static final class MovingClock extends Clock {
+        volatile Duration offset = Duration.ZERO;
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+        @Override
+        public Instant instant() {
+            return Instant.now().plus(offset);
+        }
+    }
+    /** The real adapter, with downloads failing by a chosen StorageException while {@code failure} is set. */
+    static final class Failing implements StorageProvider {
+        final StorageProvider delegate;
+        volatile java.util.function.Supplier<StorageException> failure;
+        final AtomicInteger gets = new AtomicInteger();
+        Failing(StorageProvider delegate) {
+            this.delegate = delegate;
+        }
+        @Override
+        public ObjectLocation locate(UUID t, BucketRole r, String k) {
+            return delegate.locate(t, r, k);
+        }
+        @Override
+        public ObjectInfo put(UUID t, BucketRole r, ObjectLocation l, Path f, String s) {
+            return delegate.put(t, r, l, f, s);
+        }
+        @Override
+        public ObjectInfo get(UUID t, BucketRole r, ObjectLocation l, Path target, String s) {
+            gets.incrementAndGet();
+            var f = failure;
+            if (f != null) {
+                throw f.get();
+            }
+            return delegate.get(t, r, l, target, s);
+        }
+        @Override
+        public Optional<ObjectInfo> head(UUID t, BucketRole r, ObjectLocation l) {
+            return delegate.head(t, r, l);
+        }
+        @Override
+        public void delete(UUID t, BucketRole r, ObjectLocation l) {
+            delegate.delete(t, r, l);
+        }
+        @Override
+        public List<ObjectInfo> listOlderThan(UUID t, BucketRole r, Instant c) {
+            return delegate.listOlderThan(t, r, c);
+        }
+    }
+    @Test
+    void anOutageLongerThanTheTransientBudgetFailsTheJobAsStorageUnavailableAndDeadLettersIt() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        StorageProvider real = adapter(List.of(tenant), null);
+        Failing storage = new Failing(real);
+        storage.failure = () -> new StorageException.Unavailable("simulated outage");
+        file(tenant, "outage.pdf", "outage".getBytes(StandardCharsets.UTF_8));
+        discover(real, tenant);
+        MovingClock clock = new MovingClock();
+        ExtractionWorker worker = new ExtractionWorker(contextDs, storage, new FakeExtractor(),
+                fast().withTransientBudget(Duration.ofHours(1), Duration.ofMillis(100)), List.of(tenant), clock, temp);
+        workers.add(worker);
+        worker.start();
+        await("transient failures within the budget", () -> storage.gets.get() >= 3);
+        Extraction during = extraction(tenant, "outage.pdf");
+        assertThat(during.status()).isIn("queued", "running");
+        assertThat(during.lastFailure()).isEqualTo("storage-unavailable");
+        assertThat(outbox(tenant, ExtractionJobs.DEAD_LETTER_TOPIC)).isEmpty();
+        // The outage outlasts the budget: the next failure ends the job.
+        clock.offset = Duration.ofHours(2);
+        await("exhausted", settled(tenant, 1));
+        Extraction failed = extraction(tenant, "outage.pdf");
+        assertThat(failed.status()).isEqualTo("failed");
+        assertThat(failed.failureReason()).isEqualTo("storage-unavailable");
+        assertThat(failed.attempts()).as("no parse was attempted, the attempt limit is not spent").isEqualTo(1);
+        List<Outbox> dead = outbox(tenant, ExtractionJobs.DEAD_LETTER_TOPIC);
+        assertThat(dead).hasSize(1);
+        JsonNode record = JSON.readTree(dead.get(0).payload());
+        assertThat(extractionFailedSchema.validate(record, ctx -> ctx.executionConfig(c -> c.formatAssertionsEnabled(true)))).as(dead.get(0).payload()).isEmpty();
+        assertThat(record.get("failureReason").asString()).isEqualTo("storage-unavailable");
+        assertThat(worker.transientExhausted()).isEqualTo(1.0);
+        int after = storage.gets.get();
+        Thread.sleep(500);
+        assertThat(storage.gets.get()).as("a failed job is not retried").isEqualTo(after);
+        assertThat(outbox(tenant, "document.text.extracted")).isEmpty();
+    }
+    @Test
+    void aStorageRefusalParksTheJobUntilTheNextStartInsteadOfRetrying() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        StorageProvider real = adapter(List.of(tenant), null);
+        Failing refused = new Failing(real);
+        refused.failure = () -> new StorageException.Refused("LAYOUT_CHANGE_REQUIRES_MIGRATION", "simulated refusal");
+        file(tenant, "parked.pdf", "parked".getBytes(StandardCharsets.UTF_8));
+        discover(real, tenant);
+        ExtractionWorker first = worker(refused, new FakeExtractor(), fast(), tenant);
+        await("refused once", () -> refused.gets.get() >= 1);
+        Thread.sleep(800);
+        assertThat(refused.gets.get()).as("parked: no retry loop").isEqualTo(1);
+        Extraction parked = extraction(tenant, "parked.pdf");
+        assertThat(parked.status()).isEqualTo("queued");
+        assertThat(parked.lastFailure()).isEqualTo("storage-refused");
+        assertThat(parked.attempts()).isZero();
+        assertThat(outbox(tenant, ExtractionJobs.DEAD_LETTER_TOPIC)).isEmpty();
+        // Access denied parks the same way.
+        first.stop();
+        Failing denied = new Failing(real);
+        denied.failure = StorageException.AccessDenied::new;
+        worker(denied, new FakeExtractor(), fast(), tenant);
+        await("denied once", () -> denied.gets.get() >= 1);
+        Thread.sleep(800);
+        assertThat(denied.gets.get()).isEqualTo(1);
+        // A restart with the refusal gone (the adapter re-initialized) makes the job claimable again, and it is extracted.
+        workers.forEach(ExtractionWorker::stop);
+        worker(real, new FakeExtractor(), fast(), tenant);
+        await("extraction after restart", settled(tenant, 1));
+        assertThat(extraction(tenant, "parked.pdf").status()).isEqualTo("extracted");
+    }
+    @Test
+    void theTransientBackoffIsExponentialWithFullJitterUpToTheCeiling() {
+        ExtractionWorker worker = new ExtractionWorker(contextDs, adapter(List.of(), null), new FakeExtractor(), ExtractionSettings.DEFAULTS, List.of(),
+                Clock.systemUTC(), temp);
+        for (int n = 0; n < 40; n++) {
+            Duration ceiling = Duration.ofSeconds(30).multipliedBy(1L << Math.min(n, 20));
+            Duration bound = ceiling.compareTo(Duration.ofMinutes(15)) < 0 ? ceiling : Duration.ofMinutes(15);
+            for (int i = 0; i < 50; i++) {
+                Duration d = worker.backoff(n);
+                assertThat(d).isBetween(Duration.ZERO, bound);
+            }
+        }
+        long overOneMinute = java.util.stream.IntStream.range(0, 200).filter(i -> worker.backoff(8).compareTo(Duration.ofMinutes(1)) > 0).count();
+        assertThat(overOneMinute).as("later failures wait longer").isGreaterThan(100);
+        assertThat(ExtractionSettings.DEFAULTS.transientRetryBudget()).isEqualTo(Duration.ofHours(24));
+        assertThat(ExtractionSettings.DEFAULTS.transientMaxDelay()).isEqualTo(Duration.ofMinutes(15));
     }
     @Test
     void reExtractionAndRestartGiveOneRowOneEventAndTheSameEventId() throws Exception {
