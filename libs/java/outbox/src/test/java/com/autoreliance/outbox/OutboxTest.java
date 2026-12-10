@@ -59,6 +59,7 @@ class OutboxTest {
     static HikariDataSource relayDataSource;
     static KafkaProducer<String, byte[]> producer;
     static final OutboxWriter WRITER = new OutboxWriter(SCHEMA);
+    static final String DLT_TOPIC = "dlt.outbox-test";
 
     static String composeImage(String service) throws Exception {
         String compose = Files.readString(REPO.resolve("platform/docker-compose.yml"));
@@ -86,7 +87,7 @@ class OutboxTest {
         kafka = new KafkaContainer(org.testcontainers.utility.DockerImageName.parse(composeImage("kafka")).asCompatibleSubstituteFor("apache/kafka"));
         kafka.start();
         try (Admin admin = Admin.create(Properties_of(kafka.getBootstrapServers()))) {
-            admin.createTopics(List.of(new NewTopic(TOPIC, 3, (short) 1))).all().get();
+            admin.createTopics(List.of(new NewTopic(TOPIC, 3, (short) 1), new NewTopic(DLT_TOPIC, 1, (short) 1))).all().get();
         }
         relayDataSource = new HikariDataSource();
         relayDataSource.setJdbcUrl(pg.jdbcUrl());
@@ -253,6 +254,59 @@ class OutboxTest {
         ObjectNode e = event();
         assertThatThrownBy(() -> inTenantTransaction("7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910", c -> WRITER.write(c, e, null)))
                 .isInstanceOfSatisfying(SQLException.class, ex -> assertThat(ex.getSQLState()).isEqualTo("42501"));
+    }
+
+    // ------------------------------------------------------------------ dead-letter records (task 7.5b)
+
+    @Test
+    void aDeadLetterRecordCommitsWithTheStateChangeAndIsRelayedToItsTopicWithItsKey() throws Exception {
+        String tenant = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        UUID id = UUID.randomUUID();
+        UUID aggregate = UUID.randomUUID();
+        ObjectNode record = MAPPER.createObjectNode().put("tenantId", tenant).put("reason", "FICTIONAL poison record " + id);
+        inTenantTransaction(tenant, c -> {
+            stateChange(c, tenant);
+            WRITER.writeRecord(c, id, DLT_TOPIC, UUID.fromString(tenant), aggregate.toString(), record, new TraceContext(TRACEPARENT, null));
+        });
+        assertThat(count("SELECT count(*) FROM release.outbox WHERE id = ? AND topic = 'dlt.outbox-test'", id.toString())).isEqualTo(1);
+        new OutboxRelay(relayDataSource, SCHEMA, producer, 100, Duration.ofSeconds(30)).publishPending();
+        Properties p = Properties_of(kafka.getBootstrapServers());
+        p.put(ConsumerConfig.GROUP_ID_CONFIG, "outbox-test-" + UUID.randomUUID());
+        p.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        p.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        p.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
+        List<ConsumerRecord<String, byte[]>> mine = new ArrayList<>();
+        try (KafkaConsumer<String, byte[]> consumer = new KafkaConsumer<>(p)) {
+            consumer.subscribe(Set.of(DLT_TOPIC));
+            long deadline = System.currentTimeMillis() + 20_000;
+            while (System.currentTimeMillis() < deadline && mine.isEmpty()) {
+                for (ConsumerRecord<String, byte[]> r : consumer.poll(Duration.ofMillis(500))) {
+                    if (MAPPER.readTree(r.value()).equals(record)) {
+                        mine.add(r);
+                    }
+                }
+            }
+        }
+        assertThat(mine).hasSize(1);
+        assertThat(mine.get(0).key()).isEqualTo(tenant + ":" + aggregate);
+        assertThat(new String(mine.get(0).headers().lastHeader(TraceHeaders.TRACEPARENT).value(), StandardCharsets.US_ASCII)).isEqualTo(TRACEPARENT);
+    }
+
+    @Test
+    void writeRecordRefusesADomainTopicAMismatchedTenantAndAnInvalidAggregate() throws Exception {
+        String tenant = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        ObjectNode record = MAPPER.createObjectNode().put("tenantId", tenant);
+        for (String topic : List.of(TOPIC, "dlt", "dlt.", "DLT.x", "dlt.x y")) {
+            assertThatThrownBy(() -> inTenantTransaction(tenant, c -> WRITER.writeRecord(c, UUID.randomUUID(), topic, UUID.fromString(tenant), "a", record, null)))
+                    .as(topic).isInstanceOf(IllegalArgumentException.class);
+        }
+        ObjectNode other = MAPPER.createObjectNode().put("tenantId", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910");
+        assertThatThrownBy(() -> inTenantTransaction(tenant, c -> WRITER.writeRecord(c, UUID.randomUUID(), DLT_TOPIC, UUID.fromString(tenant), "a", other, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        for (String aggregate : List.of("", "a:b", "a b")) {
+            assertThatThrownBy(() -> inTenantTransaction(tenant, c -> WRITER.writeRecord(c, UUID.randomUUID(), DLT_TOPIC, UUID.fromString(tenant), aggregate, record, null)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     // ------------------------------------------------------------------ relay
