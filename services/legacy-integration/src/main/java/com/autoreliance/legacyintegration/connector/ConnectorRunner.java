@@ -100,12 +100,24 @@ public final class ConnectorRunner {
         String reason = null;
         try {
             tx.inTenant(tenantId, c -> {
-                try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + SCHEMA + ".connector_run (id, tenant_id, connector_name, started_at) "
-                        + "VALUES (?, ?::uuid, ?, ?)")) {
+                // Task 7.6: a run resumes from its checkpoint when the previous run of the connector for the tenant failed or never
+                // finished and a checkpoint is stored (Req 3.3).
+                boolean resumed;
+                try (PreparedStatement ps = c.prepareStatement("SELECT (SELECT outcome FROM " + SCHEMA + ".connector_run WHERE tenant_id = ?::uuid "
+                        + "AND connector_name = ? ORDER BY started_at DESC, id DESC LIMIT 1) IN ('failed', 'running')")) {
+                    ps.setString(1, tenantId);
+                    ps.setString(2, connector.name());
+                    try (var rs = ps.executeQuery()) {
+                        resumed = rs.next() && rs.getBoolean(1) && checkpoints.read(c, tenantId, connector.name()) != null;
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + SCHEMA + ".connector_run (id, tenant_id, connector_name, started_at, "
+                        + "resumed_from_checkpoint) VALUES (?, ?::uuid, ?, ?, ?)")) {
                     ps.setObject(1, runId);
                     ps.setString(2, tenantId);
                     ps.setString(3, connector.name());
                     ps.setObject(4, java.sql.Timestamp.from(clock.instant()));
+                    ps.setBoolean(5, resumed);
                     ps.executeUpdate();
                 }
                 return null;
@@ -251,11 +263,12 @@ public final class ConnectorRunner {
         recordCounts.put("deferred", s.deferred());
         recordCounts.put("expired", s.expired());
         try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".connector_run SET finished_at = ?, outcome = ?, "
-                + "record_counts = ?::jsonb WHERE id = ?")) {
+                + "record_counts = ?::jsonb, failure_reason = ? WHERE id = ?")) {
             ps.setObject(1, java.sql.Timestamp.from(clock.instant()));
             ps.setString(2, s.outcome().column);
             ps.setString(3, recordCounts.toString());
-            ps.setObject(4, s.runId());
+            ps.setString(4, s.outcome() == RunSummary.Outcome.FAILED ? s.failureReason() : null);
+            ps.setObject(5, s.runId());
             ps.executeUpdate();
         }
         String now = timestamp(clock.instant());

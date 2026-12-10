@@ -259,9 +259,12 @@ class Services(unittest.TestCase):
         policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write legacy-integration", 1)[1].split("EOF", 2)[1]
         # Task 7.7b: plus the object-store adapter's settings, its own read-write credential, and the layout entry; never the
         # data-readiness credential or the storage admin credential.
+        # Task 7.6: plus the Internal_Principal public keys and the cursor key of its REST API.
         self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy),
                          ["kv/data/tenants/+/connectors/*", "kv/data/platform/storage/settings",
-                          "kv/data/tenants/+/storage/legacy-integration", "kv/data/tenants/+/storage/layout"])
+                          "kv/data/tenants/+/storage/legacy-integration", "kv/data/tenants/+/storage/layout",
+                          "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing"])
+        self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
     def test_legacy_integration_discovers_the_fictional_fixture_documents_from_a_read_only_mount(self):

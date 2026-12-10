@@ -227,7 +227,9 @@ components:
           type: boolean
         schedule:
           type: string
-          description: Polling schedule (Spring cron expression). Runs on the single legacy-integration replica (ADR-009).
+          description: >-
+            Polling schedule: a Spring cron expression or a fixed delay between runs as an ISO-8601 duration
+            (for example PT5M). Runs on the single legacy-integration replica (ADR-009).
         lastRunAt:
           type: [string, 'null']
           format: date-time

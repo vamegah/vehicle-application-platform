@@ -24,6 +24,10 @@ public final class AzureDevOpsConnector implements Connector {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private Map<String, String> settings = Map.of();
     @Override
+    public String kind() {
+        return "azure-devops";
+    }
+    @Override
     public String name() {
         return NAME;
     }

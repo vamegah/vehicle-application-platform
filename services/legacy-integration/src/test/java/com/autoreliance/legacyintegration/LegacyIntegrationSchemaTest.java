@@ -173,7 +173,7 @@ class LegacyIntegrationSchemaTest {
         try (Connection c = connect()) {
             List<List<Object>> history = rows(c, "SELECT version, success FROM " + SCHEMA + ".flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank");
             assertThat(history).containsExactly(List.of("1", true), List.of("2", true), List.of("3", true), List.of("4", true), List.of("5", true), List.of("6", true),
-                List.of("7", true));
+                List.of("7", true), List.of("8", true));
             Set<String> tables = new TreeSet<>();
             for (List<Object> r : rows(c, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                     + "WHERE n.nspname = ? AND c.relkind = 'r' AND c.relname <> 'flyway_schema_history'", SCHEMA)) {

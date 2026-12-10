@@ -7,6 +7,13 @@ import java.util.Map;
  * and the audit event. A connector holds no state between runs except what {@link #configure} gives it, and never stores the credential.
  */
 public interface Connector {
+    /**
+     * The connector kind of the REST contract (task 7.6): {@code erp}, {@code mes}, {@code azure-devops}, {@code jenkins}, or {@code sample};
+     * a connector that does not override it is a legacy ERP connector.
+     */
+    default String kind() {
+        return "erp";
+    }
     /** The connector name, the key of its checkpoint and its runs: lowercase letters, digits, and hyphens, at most 64 characters. */
     String name();
     /** Whether the source provides a record version. Declared once per connector, so sourceRecordVersion is set always or never. */

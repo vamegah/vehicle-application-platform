@@ -56,6 +56,10 @@ public final class SampleConnector implements Connector {
         this.tx = new TenantTransactions(dataSource);
     }
     @Override
+    public String kind() {
+        return "sample";
+    }
+    @Override
     public String name() {
         return NAME;
     }

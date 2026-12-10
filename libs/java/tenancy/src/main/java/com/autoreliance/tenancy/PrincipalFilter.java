@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,6 +36,8 @@ import tools.jackson.databind.node.ObjectNode;
 public final class PrincipalFilter implements Filter {
 
     public static final String TENANT_HEADER = "X-Tenant-Id";
+    /** The base of the platform problem type URIs (the api library's ProblemType.BASE). */
+    static final String PROBLEM_BASE = "https://errors.autoreliance.example/";
     private static final Pattern ADMIN = Pattern.compile("^/admin/v[0-9]+/[a-z][a-z0-9-]*/([^/]+)(?:/.*)?$");
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
@@ -125,11 +128,14 @@ public final class PrincipalFilter implements Filter {
 
     private void reject(HttpServletResponse response, int status, Rejection rejection) throws IOException {
         listener.rejected(rejection);
+        // The Problem schema of contracts/openapi/common/components.yaml: a platform type URI and a correlationId are required (task 7.6,
+        // as the Python middleware does since task 6.11).
         ObjectNode body = MAPPER.createObjectNode();
-        body.put("type", "about:blank");
+        body.put("type", PROBLEM_BASE + (status == 401 ? "unauthorized" : "forbidden"));
         body.put("title", status == 401 ? "Unauthorized" : "Forbidden");
         body.put("status", status);
         body.put("detail", rejection.reason());
+        body.put("correlationId", UUID.randomUUID().toString());
         response.setStatus(status);
         if (status == 401) {
             response.setHeader("WWW-Authenticate", "Bearer");

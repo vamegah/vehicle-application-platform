@@ -96,6 +96,29 @@
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>apache5-client</artifactId>
     </dependency>
+    <!-- Task 7.6: the REST API with the shared API library (envelope, problem+json, cursors) and the Internal_Principal filter. Only
+         the HTTP parts of tenancy are used: its gRPC interceptor and its Neo4j helpers are excluded (Neo4j belongs to integration
+         intelligence only). -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>api</artifactId>
+      <version>0.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>tenancy</artifactId>
+      <version>0.1.0</version>
+      <exclusions>
+        <exclusion>
+          <groupId>io.grpc</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.neo4j.driver</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
     <!-- Task 7.5b: PDF text extraction in the bounded extraction pool (approved by the user on 2026-12-09, ledger rows). fontbox and
          pdfbox-io come with pdfbox at the same version. Bouncy Castle is excluded: encrypted PDFs are refused, never decrypted. -->
     <dependency>
