@@ -515,8 +515,15 @@ services:
       AUTORELIANCE_CONNECTORS_FIXED_DELAY: PT1M
       # Task 7.7b: the StorageProvider adapter (buckets autoreliance-raw-dev and autoreliance-text-dev, the seed tenants' layouts shared).
       AUTORELIANCE_ENV: dev
+      # Task 7.5c: document discovery over the FICTIONAL fixture PDFs (platform/fixtures/documents, one directory per seed tenant),
+      # mounted read-only as input; the bytes are stored in the object store and extracted by the bounded PDFBox worker.
+      AUTORELIANCE_DOCUMENTS_SOURCE_DIRECTORY_ROOT: /documents
+      AUTORELIANCE_DOCUMENTS_SOURCE_DIRECTORY_SOURCE_SYSTEM: fictional-dms
+      AUTORELIANCE_DOCUMENTS_DISCOVERY_INITIAL_DELAY: PT20S
+      AUTORELIANCE_DOCUMENTS_DISCOVERY_FIXED_DELAY: PT20S
     volumes:
       - vault-tokens:/vault-token:ro
+      - ./fixtures/documents:/documents:ro
     ports:
       - "127.0.0.1:8101:8080"
     healthcheck:
@@ -534,7 +541,8 @@ services:
         condition: service_completed_successfully
       vault-init:
         condition: service_completed_successfully
-    mem_limit: 768m
+    # Task 7.5c: the 1 GiB container limit of the extraction design (heap capped by -XX:MaxRAMPercentage=60 in the image).
+    mem_limit: 1g
 
   # integration-config: integration-intelligence and configuration-assurance in one JVM, two datasources.
   integration-config:
