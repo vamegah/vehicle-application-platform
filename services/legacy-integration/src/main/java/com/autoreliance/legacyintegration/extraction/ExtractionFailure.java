@@ -6,7 +6,9 @@ package com.autoreliance.legacyintegration.extraction;
 public final class ExtractionFailure extends Exception {
     public enum Reason {
         CORRUPT("corrupt"), ENCRYPTED("encrypted"), TOO_LARGE("too-large"), TOO_MANY_PAGES("too-many-pages"), TIMEOUT("timeout"),
-        TEXT_TOO_LARGE("text-too-large");
+        TEXT_TOO_LARGE("text-too-large"),
+        /** Not a poison PDF: the store or the database stayed unavailable for the whole transient retry budget. */
+        STORAGE_UNAVAILABLE("storage-unavailable");
         public final String value;
         Reason(String value) {
             this.value = value;

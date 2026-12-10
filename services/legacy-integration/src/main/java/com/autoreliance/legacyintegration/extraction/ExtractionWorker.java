@@ -14,6 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -60,6 +61,7 @@ public final class ExtractionWorker implements SmartLifecycle {
     private final Path tempDir;
     private final Semaphore slots;
     private final SecureRandom random = new SecureRandom();
+    private final java.util.concurrent.atomic.AtomicLong transientExhausted = new java.util.concurrent.atomic.AtomicLong();
     private volatile boolean running;
     private Thread dispatcher;
     private ThreadPoolExecutor pool;
@@ -224,7 +226,7 @@ public final class ExtractionWorker implements SmartLifecycle {
                     }
                 } catch (SQLException | RuntimeException e) {
                     LOG.warn("extraction: the result of job {} could not be committed; it is queued again", job.id(), e);
-                    retryTransient(job, "database");
+                    retryTransient(job, "database", trace);
                 }
             }
         } catch (ExtractionFailure f) {
@@ -233,13 +235,17 @@ public final class ExtractionWorker implements SmartLifecycle {
             }
         } catch (InterruptedException e) {
             // the watchdog settled the job (timeout) or the worker is stopping; the job is queued again on restart if unsettled
+        } catch (StorageException.Refused | StorageException.AccessDenied e) {
+            if (settled.compareAndSet(false, true)) {
+                park(job, e.code());
+            }
         } catch (StorageException e) {
             if (settled.compareAndSet(false, true)) {
-                retryTransient(job, e.code());
+                retryTransient(job, e.code(), trace);
             }
         } catch (IOException e) {
             if (settled.compareAndSet(false, true)) {
-                retryTransient(job, "temp-file " + e.getClass().getSimpleName());
+                retryTransient(job, "temp-file " + e.getClass().getSimpleName(), trace);
             }
         } catch (RuntimeException e) {
             if (settled.compareAndSet(false, true)) {
@@ -265,13 +271,51 @@ public final class ExtractionWorker implements SmartLifecycle {
             LOG.warn("extraction: the failure of job {} could not be recorded; it is queued again on restart", job.id(), e);
         }
     }
-    private void retryTransient(ExtractionJobs.Job job, String what) {
+    /**
+     * A transient failure (object store or database; decided by the user on 2026-12-10): retried with exponential backoff and full jitter,
+     * {@code random(0, min(transientMaxDelay, retryDelay * 2^n))} for the n-th failure of the outage episode, until the episode is older than
+     * {@code transientRetryBudget}; then the job fails as storage-unavailable, its dead-letter record is written, and the exhaustion is
+     * logged at ERROR and counted, so an alert can fire.
+     */
+    private void retryTransient(ExtractionJobs.Job job, String what, TraceContext trace) {
+        var now = clock.instant();
         try {
-            jobs.retryTransient(job, clock.instant().plus(settings.retryDelay()));
-            LOG.info("extraction: job {} of tenant {} is retried after a transient failure ({})", job.id(), job.tenantId(), what);
+            if (job.firstTransientFailureAt() != null && !now.isBefore(job.firstTransientFailureAt().plus(settings.transientRetryBudget()))) {
+                ObjectNode record = ExtractionEvents.extractionFailed(job, ExtractionFailure.Reason.STORAGE_UNAVAILABLE,
+                        "the object store or the database was unavailable for " + settings.transientRetryBudget() + " (" + what + ")", extractor.version(), now);
+                if (jobs.exhaustTransient(job, now, extractor.version(), record, trace)) {
+                    transientExhausted.incrementAndGet();
+                    LOG.error("extraction: job {} of tenant {} failed as storage-unavailable after {} transient failures over {}; recorded on {}",
+                            job.id(), job.tenantId(), job.transientFailures() + 1, settings.transientRetryBudget(), ExtractionJobs.DEAD_LETTER_TOPIC);
+                }
+                return;
+            }
+            jobs.retryTransient(job, now, now.plus(backoff(job.transientFailures())));
+            LOG.info("extraction: job {} of tenant {} is retried after a transient failure ({}, failure {} of this outage)", job.id(), job.tenantId(),
+                    what, job.transientFailures() + 1);
         } catch (SQLException | RuntimeException e) {
             LOG.warn("extraction: job {} could not be queued again; it is queued again on restart", job.id(), e);
         }
+    }
+    /** Full-jitter exponential backoff for the n-th (0-based) transient failure. */
+    Duration backoff(int failures) {
+        long base = Math.max(1, settings.retryDelay().toMillis());
+        long cap = settings.transientMaxDelay().toMillis();
+        long ceiling = failures >= 30 ? cap : Math.min(cap, base << failures);
+        return Duration.ofMillis(random.nextLong(ceiling + 1));
+    }
+    /** A storage refusal or an access denial changes only when the adapter is re-initialized: the job is parked until the next start. */
+    private void park(ExtractionJobs.Job job, String code) {
+        try {
+            jobs.park(job);
+            LOG.warn("extraction: job {} of tenant {} is parked until the next start: the storage adapter refused it ({})", job.id(), job.tenantId(), code);
+        } catch (SQLException | RuntimeException e) {
+            LOG.warn("extraction: job {} could not be parked; it is queued again on restart", job.id(), e);
+        }
+    }
+    /** Jobs failed as storage-unavailable after the transient retry budget, since start (for the exhaustion metric). */
+    double transientExhausted() {
+        return transientExhausted.get();
     }
     private static String sha256(byte[] bytes) {
         try {

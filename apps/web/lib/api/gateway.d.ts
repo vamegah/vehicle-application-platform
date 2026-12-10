@@ -799,8 +799,11 @@ export interface components {
             extraction: {
                 status: components["schemas"]["ExtractionStatus"];
                 attempts: number;
-                /** @enum {string|null} */
-                failureReason?: "corrupt" | "encrypted" | "too-large" | "too-many-pages" | "timeout" | "text-too-large" | null;
+                /**
+                 * @description Set when status is failed. storage-unavailable: the object store or the database stayed unavailable for the whole transient retry budget (default 24 hours).
+                 * @enum {string|null}
+                 */
+                failureReason?: "corrupt" | "encrypted" | "too-large" | "too-many-pages" | "timeout" | "text-too-large" | "storage-unavailable" | null;
                 pageCount?: number | null;
                 textSizeBytes?: number | null;
                 /** Format: date-time */
