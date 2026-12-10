@@ -187,8 +187,11 @@ class ConnectorVaultKafkaIntegrationTest {
         RunSummary run = runner().trigger(connector, TENANT).orElseThrow();
         assertThat(List.of(run.outcome(), run.published())).as("the fake connector accepts only the secret stored in Vault")
                 .containsExactly(RunSummary.Outcome.SUCCEEDED, 2L);
-        OutboxRelay.Result relayed = new OutboxRelay(relayDs, SCHEMA, producer, 100, Duration.ofSeconds(30)).publishPending();
-        assertThat(relayed.failed()).isZero();
+        // The PostgreSQL container is shared by every test class of the JVM, so other tests' pending rows may come first: drain them all.
+        OutboxRelay relay = new OutboxRelay(relayDs, SCHEMA, producer, 100, Duration.ofSeconds(30));
+        for (OutboxRelay.Result relayed = relay.publishPending(); relayed.published() > 0; relayed = relay.publishPending()) {
+            assertThat(relayed.failed()).isZero();
+        }
         Map<String, Integer> raw = new HashMap<>();
         Map<String, List<JsonNode>> events = consume(List.of("erp.masterdata.changed", "erp.purchaseorder.updated", "audit.event.recorded"), raw);
         List<JsonNode> mine = events.values().stream().flatMap(List::stream).filter(e -> e.toString().contains(tag)
