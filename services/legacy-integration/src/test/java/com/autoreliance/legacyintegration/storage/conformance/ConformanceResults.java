@@ -18,11 +18,21 @@ public final class ConformanceResults {
     public enum Status {
         PASSED, NOT_APPLICABLE, BLOCKED
     }
+    /** The evidence label of a conformance run on a development or CI backend. */
+    public static final String CONFORMANCE = "conformance on a development or CI backend; not production evidence";
+    /** The evidence label of the SeaweedFS run (task 7.9c, ADR-020): a smoke test, never release evidence. */
+    public static final String SMOKE_TEST = "SMOKE TEST: never release evidence; the authoritative prefix-isolation runs are AWS S3 and Ceph RGW "
+            + "before production";
     private final String suite;
+    private final String evidence;
     private final Map<String, Status> statuses = new TreeMap<>();
     private final Map<String, String> reasons = new TreeMap<>();
     public ConformanceResults(String suite) {
+        this(suite, CONFORMANCE);
+    }
+    public ConformanceResults(String suite, String evidence) {
         this.suite = suite;
+        this.evidence = evidence;
     }
     public synchronized void passed(String check) {
         statuses.put(check, Status.PASSED);
@@ -35,6 +45,17 @@ public final class ConformanceResults {
         }
         Assumptions.abort("NOT APPLICABLE: " + reason);
     }
+    /** Records BLOCKED (the backend could not be verified, so the check cannot run) and aborts; it is never reported passed. */
+    public void blocked(String check, String reason) {
+        synchronized (this) {
+            statuses.put(check, Status.BLOCKED);
+            reasons.put(check, reason);
+        }
+        Assumptions.abort("BLOCKED: " + reason);
+    }
+    public synchronized boolean anyBlocked() {
+        return statuses.containsValue(Status.BLOCKED);
+    }
     public synchronized Map<String, Status> statuses() {
         return Map.copyOf(statuses);
     }
@@ -42,7 +63,7 @@ public final class ConformanceResults {
     public synchronized Path write(Path directory) {
         ObjectNode root = JsonMapper.builder().build().createObjectNode();
         root.put("suite", suite);
-        root.put("evidence", "conformance on a development or CI backend; not production evidence");
+        root.put("evidence", evidence);
         ObjectNode checks = root.putObject("checks");
         statuses.forEach((check, status) -> {
             ObjectNode c = checks.putObject(check);
