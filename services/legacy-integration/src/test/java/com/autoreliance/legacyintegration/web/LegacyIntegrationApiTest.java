@@ -322,8 +322,12 @@ class LegacyIntegrationApiTest {
             problem(get(path, null, Map.of("X-Tenant-Id", SERVED.toString())), 401);
             problem(get(path, "not.a.token", Map.of("X-Tenant-Id", SERVED.toString())), 401);
         }
-        // A token signed by another key, or for another audience, is not a principal either.
-        problem(get("/api/v1/legacy-integration/connectors", token(SERVED, "data-engineer").replaceAll(".$", "A")), 401);
+        // A token whose signature was altered is not a principal either. A character in the middle of the signature is changed (the last
+        // base64url character of an Ed25519 signature holds only 2 data bits, so changing it can leave the signature bytes as they were).
+        String valid = token(SERVED, "data-engineer");
+        int at = valid.lastIndexOf('.') + 10;
+        String forged = valid.substring(0, at) + (valid.charAt(at) == 'A' ? 'B' : 'A') + valid.substring(at + 1);
+        problem(get("/api/v1/legacy-integration/connectors", forged), 401);
         // A verified principal whose X-Tenant-Id names another tenant: 403, audited in the principal's tenant.
         UUID tenant = UUID.randomUUID();
         problem(get("/api/v1/legacy-integration/connectors", token(tenant, "data-engineer"), Map.of("X-Tenant-Id", UUID.randomUUID().toString())), 403);

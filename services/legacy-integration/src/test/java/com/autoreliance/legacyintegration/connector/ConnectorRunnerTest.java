@@ -353,7 +353,7 @@ class ConnectorRunnerTest {
             scheduled += text.split("@scheduled\\(", -1).length - 1;
             assertThat(text).as(f.toString()).doesNotContain("net.javacrumbs.shedlock").doesNotContain("org.quartz").doesNotContain("@schedulerlock");
         }
-        assertThat(scheduled).as("ConnectorScheduler.tick, OutboxRelayJob.publish, and DocumentDiscoveryJob.tick (task 7.5a)").isEqualTo(3);
+        assertThat(scheduled).as("ConnectorScheduler.tick, OutboxRelayJob.publish, DocumentDiscoveryJob.tick (task 7.5a), and ReaperJob.tick (task 7.8)").isEqualTo(4);
         String pom = Files.readString(service.resolve("pom.xml")).toLowerCase();
         assertThat(pom).doesNotContain("shedlock").doesNotContain("quartz").doesNotContain("redbeat");
     }
