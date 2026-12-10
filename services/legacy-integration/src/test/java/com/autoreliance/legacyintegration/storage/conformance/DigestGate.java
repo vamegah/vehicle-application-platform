@@ -38,6 +38,12 @@ public final class DigestGate {
         }
         for (String d : repoDigests) {
             String name = d.substring(0, Math.max(0, d.indexOf('@')));
+            // Newer Docker engines (the containerd image store) report repo:tag@digest; drop a tag after the last '/', never a registry port.
+            int slash = name.lastIndexOf('/');
+            int colon = name.lastIndexOf(':');
+            if (colon > slash) {
+                name = name.substring(0, colon);
+            }
             if (d.endsWith("@" + digest) && (name.equals(repository) || name.endsWith("/" + repository))) {
                 return null;
             }

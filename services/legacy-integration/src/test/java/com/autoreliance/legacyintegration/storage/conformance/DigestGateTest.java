@@ -26,6 +26,10 @@ class DigestGateTest {
     void aMatchingRepositoryDigestPasses() {
         assertThat(DigestGate.verify(LEDGER, List.of(REPOSITORY + "@" + DIGEST))).isNull();
         assertThat(DigestGate.verify(LEDGER, List.of("docker.io/" + REPOSITORY + "@" + DIGEST))).isNull();
+        // The containerd image store (GitHub runners) reports the tag too: repo:tag@digest.
+        assertThat(DigestGate.verify(LEDGER, List.of(LEDGER))).isNull();
+        assertThat(DigestGate.verify(LEDGER, List.of("registry.example:5000/" + REPOSITORY + "@" + DIGEST))).isNull();
+        assertThat(DigestGate.verify(LEDGER, List.of(UNPINNED + "@sha256:" + "0".repeat(64)))).as("tagged, wrong digest").isNotNull();
     }
     @Test
     void aDifferentOrMissingDigestIsBlocked() {
