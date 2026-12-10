@@ -7,4 +7,5 @@ WORKDIR /app
 COPY services/legacy-integration/target/legacy-integration-0.1.0.jar /app/app.jar
 USER 10001
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]
+# Task 7.5c: the heap is 60 % of the 1 GiB container limit, leaving room for PDFBox off-heap buffers and the temp-file stream cache.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]

@@ -50,8 +50,10 @@ spec:
                 secretKeyRef:
                   name: legacy-integration-db
                   key: password
+            # Task 7.5c: temp files (PDFBox stream cache, downloaded PDFs) on the 512 MiB emptyDir, heap at 60 % of the 1 GiB limit
+            # (the image's entrypoint sets the same MaxRAMPercentage).
             - name: JAVA_TOOL_OPTIONS
-              value: -Djava.io.tmpdir=/tmp
+              value: -Djava.io.tmpdir=/tmp -XX:MaxRAMPercentage=60
           resources:
             requests:
               cpu: 250m

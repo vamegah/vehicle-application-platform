@@ -106,6 +106,11 @@ class Rendering(unittest.TestCase):
                 self.assertEqual(spec["containers"][0]["resources"]["limits"]["memory"], "1Gi")
                 tmp = [v for v in spec["volumes"] if v["name"] == "tmp"][0]
                 self.assertEqual(tmp["emptyDir"]["sizeLimit"], "512Mi")
+                # Task 7.5c: the heap cap and the temp directory on the emptyDir.
+                env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+                self.assertIn("-XX:MaxRAMPercentage=60", env["JAVA_TOOL_OPTIONS"].split())
+                self.assertIn("-Djava.io.tmpdir=/tmp", env["JAVA_TOOL_OPTIONS"].split())
+                self.assertIn({"name": "tmp", "mountPath": "/tmp"}, spec["containers"][0]["volumeMounts"])
 
     def test_every_workload_runs_as_non_root_with_a_memory_limit(self):
         for overlay, docs in self.rendered.items():

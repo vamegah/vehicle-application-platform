@@ -3,3 +3,5 @@
 # Generated OpenAPI clients (task 2.7): LF everywhere so the drift check compares the same bytes on every OS.
 apps/web/lib/api/** text eol=lf
 services/release-assurance/src/main/java/com/autoreliance/releaseassurance/sidecar/client/** text eol=lf
+# FICTIONAL fixture PDFs (task 7.5c): byte-exact, never line-ending converted.
+*.pdf binary

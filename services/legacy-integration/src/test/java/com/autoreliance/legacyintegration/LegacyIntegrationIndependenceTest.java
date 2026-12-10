@@ -73,6 +73,28 @@ class LegacyIntegrationIndependenceTest {
         assertThat(offenders).isEmpty();
     }
     @Test
+    void theOpenApiContractHasNoTextExtractionOperation() throws Exception {
+        // Task 7.5c: PDF text reaches data-readiness only through document.text.extracted (ADR-008); the HTTP contract offers document
+        // metadata reads and nothing that extracts, parses, or returns text.
+        String openapi = Files.readString(REPO.resolve("contracts/openapi/legacy-integration.yaml"));
+        List<String> paths = new ArrayList<>();
+        List<String> operations = new ArrayList<>();
+        for (String line : openapi.split("\\R")) {
+            if (line.matches("^  /\\S+:\\s*$")) {
+                paths.add(line.strip());
+            }
+            if (line.strip().startsWith("operationId:")) {
+                operations.add(line.strip());
+            }
+        }
+        assertThat(paths).isNotEmpty();
+        assertThat(paths).noneMatch(p -> p.matches("(?i).*(extract|text|parse|ocr).*"));
+        assertThat(operations).isNotEmpty().noneMatch(o -> o.matches("(?i).*(extract|text|parse|ocr).*"));
+        String documents = openapi.substring(openapi.indexOf("  /api/v1/legacy-integration/documents:"));
+        documents = documents.substring(0, documents.indexOf("  /api/v1/legacy-integration/health:"));
+        assertThat(documents).doesNotContainPattern("(?m)^    (post|put|patch|delete):");
+    }
+    @Test
     void noPactPairBetweenLegacyIntegrationAndDataReadinessExists() throws Exception {
         String pairs = Files.readString(REPO.resolve("contracts/pact-pairs.yaml"));
         for (String line : pairs.split("\\R")) {

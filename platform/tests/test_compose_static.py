@@ -264,6 +264,34 @@ class Services(unittest.TestCase):
                           "kv/data/tenants/+/storage/legacy-integration", "kv/data/tenants/+/storage/layout"])
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
+    def test_legacy_integration_discovers_the_fictional_fixture_documents_from_a_read_only_mount(self):
+        # Task 7.5c: the directory document source over platform/fixtures/documents, mounted read-only (input only), and the 1 GiB limit
+        # of the extraction design with the heap at 60 % of it.
+        block = self.svc["legacy-integration"]
+        self.assertIn("- ./fixtures/documents:/documents:ro\n", block)
+        self.assertIn("AUTORELIANCE_DOCUMENTS_SOURCE_DIRECTORY_ROOT: /documents\n", block)
+        self.assertIn("AUTORELIANCE_DOCUMENTS_SOURCE_DIRECTORY_SOURCE_SYSTEM: fictional-dms\n", block)
+        self.assertRegex(block, r"(?m)^    mem_limit: 1g$")
+        dockerfile = (PLATFORM / "deployables" / "data-platform" / "Dockerfile.legacy-integration").read_text(encoding="utf-8")
+        self.assertIn('"-XX:MaxRAMPercentage=60"', dockerfile)
+        for name, other in self.svc.items():
+            if name != "legacy-integration":
+                self.assertNotIn("fixtures/documents", other, f"{name} mounts the document fixtures")
+    def test_the_fixture_pdfs_are_fictional_and_equal_the_generator_output(self):
+        spec = importlib.util.spec_from_file_location("fictional_pdf", PLATFORM / "tests" / "fictional_pdf.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        expected = module.expected_fixtures()
+        committed = {p for p in (PLATFORM / "fixtures" / "documents").rglob("*") if p.is_file() and p.name != "README.md"}
+        self.assertEqual(committed, set(expected), "the fixture directory holds exactly the generated PDFs")
+        for path, data in expected.items():
+            with self.subTest(path=path.name):
+                self.assertEqual(path.read_bytes(), data, "regenerate with: python platform/tests/fictional_pdf.py --write")
+                self.assertIn(b"FICTIONAL", data)
+                self.assertIn(b"seed data, not real", data)
+        self.assertEqual({p.relative_to(PLATFORM / "fixtures" / "documents").parts[0] for p in expected},
+                         {module.TENANT_A, module.TENANT_B})
+        self.assertIn("FICTIONAL", (PLATFORM / "fixtures" / "documents" / "README.md").read_text(encoding="utf-8"))
     def test_vault_redacts_dev_credentials_from_its_log(self):
         self.assertIn("Root Token:", self.svc["vault"])
         self.assertIn("[redacted]", self.svc["vault"])

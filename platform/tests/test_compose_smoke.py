@@ -614,6 +614,61 @@ class ComposeSmoke(unittest.TestCase):
                 time.sleep(5)
             self.assertEqual(count(tenant, calibration), 1, f"{calibration} in the projection of its tenant")
             self.assertEqual(count(other, calibration), 0, "and not in the other tenant's")
+    @staticmethod
+    def fictional_pdf():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fictional_pdf", PLATFORM / "tests" / "fictional_pdf.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    def test_31_a_fixture_pdf_goes_from_discovery_through_extraction_to_data_readiness(self):
+        """Task 7.5c end to end: legacy-integration discovers the FICTIONAL fixture PDF of each seed tenant in its read-only mount, stores it
+        in the raw bucket, extracts it with PDFBox, and publishes document.text.extracted once; data-readiness consumes it and publishes the
+        vehicle it describes on vehicle.identity.resolved for that tenant. Nothing reaches dlt.legacy-integration-extraction."""
+        fixtures = self.fictional_pdf()
+        for tenant, key, lines in fixtures.DOCUMENTS:
+            trim = next(line.split(": ", 1)[1] for line in lines if line.startswith("Trim: "))
+            natural_key = f"fictional-dms|{key}"
+            deadline = time.monotonic() + 240
+            while not self.topic_has("document.text.extracted", natural_key) and time.monotonic() < deadline:
+                time.sleep(5)
+            self.assertTrue(self.topic_has("document.text.extracted", natural_key), f"{natural_key} extracted")
+            events, deadline = [], time.monotonic() + 180
+            while not events and time.monotonic() < deadline:
+                events = identity_events(trim)
+                time.sleep(0 if events else 3)
+            self.assertEqual(len(events), 1, f"exactly one identity event for {trim}")
+            self.assertEqual(events[0][1]["tenantId"], tenant)
+            proc = self.psql_as("legacy_integration", f"BEGIN; SELECT set_config('app.tenant_id', '{tenant}', true); "
+                                f"SELECT d.object_bucket || ' ' || e.status FROM legacy_integration.document d JOIN legacy_integration.document_extraction e "
+                                f"USING (tenant_id, document_id, content_sha256) WHERE d.source_document_key = '{key}'; COMMIT;")
+            self.assertIn(f"{RAW} extracted", proc.stdout)
+        self.assertFalse(self.topic_has("dlt.legacy-integration-extraction", "service-bulletins/FICT-SB-"), "no fixture was dead-lettered")
+    def test_32_legacy_integration_extracts_and_publishes_with_data_readiness_stopped(self):
+        """Task 7.5c: with every data-readiness service stopped, a new FICTIONAL PDF dropped into the mounted source directory is discovered,
+        extracted, and published on document.text.extracted; legacy-integration makes no call to data-readiness on its data path."""
+        fixtures = self.fictional_pdf()
+        marker = f"FICT-SMOKE-{uuid.uuid4().hex[:10].upper()}"
+        directory = fixtures.FIXTURES / TENANT_A / f"smoke-{marker.lower()}"
+        try:
+            compose("stop", "data-readiness-api", "data-readiness-worker", "data-readiness-beat", "data-readiness-consumer")
+            states = service_states()
+            self.assertEqual(states["data-readiness-consumer"].get("State"), "exited")
+            self.assertEqual(states["legacy-integration"].get("State"), "running")
+            directory.mkdir(parents=True)
+            (directory / "notice.pdf").write_bytes(fixtures.pdf_bytes([f"FICTIONAL smoke notice {marker} (seed data, not real)"]))
+            deadline = time.monotonic() + 240
+            while not self.topic_has("document.text.extracted", marker) and time.monotonic() < deadline:
+                time.sleep(5)
+            self.assertTrue(self.topic_has("document.text.extracted", marker), "extracted and published while data-readiness is stopped")
+            self.assertEqual(service_states()["legacy-integration"].get("State"), "running")
+        finally:
+            for f in directory.glob("*"):
+                f.unlink()
+            if directory.exists():
+                directory.rmdir()
+            compose("up", "-d")
+            wait_for_stack()
     def test_27_the_consumer_reads_only_the_text_bucket_and_holds_no_legacy_integration_credential(self):
         env = compose("exec", "-T", "data-readiness-consumer", "env").stdout
         for needle in ("LEGACY_INTEGRATION", "legacy_integration", "SECRET_ACCESS_KEY", "ACCESS_KEY_ID"):
