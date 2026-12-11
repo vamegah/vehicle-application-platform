@@ -1,7 +1,9 @@
 package com.autoreliance.legacyintegration.storageconfig;
 import static org.assertj.core.api.Assertions.assertThat;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
+import com.autoreliance.legacyintegration.storage.EncryptionGuard;
 import com.autoreliance.legacyintegration.storage.GarageTestStore;
+import com.autoreliance.legacyintegration.storage.KmsKeyVerifier;
 import com.autoreliance.legacyintegration.storage.LayoutResolver;
 import com.autoreliance.legacyintegration.storage.S3StorageProvider;
 import com.autoreliance.legacyintegration.storage.StorageCredentials;
@@ -10,7 +12,9 @@ import com.autoreliance.legacyintegration.storage.StorageSecrets;
 import com.autoreliance.legacyintegration.storage.StorageSettings;
 import com.autoreliance.testsupport.postgres.BootstrappedPostgres;
 import com.zaxxer.hikari.HikariDataSource;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
@@ -23,7 +27,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Task 7.7b: the production and the local profile instantiate the same adapter class, {@link S3StorageProvider}, as the only
  * StorageProvider bean, under the shared and the dedicated layout (only the Vault values differ); without {@code autoreliance.env} there is
  * no StorageProvider bean; a dedicated entry without a reason fails startup. Garage and PostgreSQL from Testcontainers; the Vault values
- * come from a fake {@link StorageSecrets} bean. All values are fictional.
+ * come from a fake {@link StorageSecrets} bean. Task 7.10: the {@code prod} profile runs with sse-kms, per-tenant keys, and a recording
+ * {@link KmsKeyVerifier} bean (Garage has no SSE-KMS; only {@code locate} is exercised), and a prod start with mode none fails the
+ * context. All values are fictional.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class StorageProfileTest {
@@ -69,13 +75,20 @@ class StorageProfileTest {
             public LayoutResolver.Entry layout(UUID tenantId) {
                 return tenantId.equals(DEDICATED) && dedicatedEntry != null ? new LayoutResolver.Entry(dedicatedEntry, 1) : null;
             }
+            @Override
+            public String kmsKeyArn(UUID tenantId) {
+                return "arn:aws:kms:eu-central-1:000000000000:key/" + tenantId;
+            }
         };
     }
+    static final List<String> VERIFIED = new CopyOnWriteArrayList<>();
+    static final String[] PROD_ENCRYPTION = {"storage.encryption.mode=sse-kms", "storage.encryption.key-strategy=per-tenant"};
     static ApplicationContextRunner runner(Map<String, String> dedicatedEntry) {
         return new ApplicationContextRunner().withUserConfiguration(StorageConfig.class)
                 // A delegate, so closing one test context does not close the shared pool.
                 .withBean(LegacyIntegrationPersistence.DATA_SOURCE, DataSource.class, () -> new DelegatingDataSource(contextDs))
                 .withBean(StorageSecrets.class, () -> secrets(dedicatedEntry))
+                .withBean(KmsKeyVerifier.class, () -> VERIFIED::add)
                 .withPropertyValues("autoreliance.connectors.tenants=" + SHARED + "," + DEDICATED);
     }
     @Test
@@ -84,7 +97,9 @@ class StorageProfileTest {
                 "storage.layout.approval-ref", "DEC-FICTIONAL-11");
         for (Map<String, String> entry : new Map[] {null, dedicated}) {
             for (String profile : new String[] {"prod", "local"}) {
-                runner(entry).withPropertyValues("spring.profiles.active=" + profile, "autoreliance.env=ci").run(context -> {
+                VERIFIED.clear();
+                runner(entry).withPropertyValues("spring.profiles.active=" + profile, "autoreliance.env=ci")
+                        .withPropertyValues(profile.equals("prod") ? PROD_ENCRYPTION : new String[0]).run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context.getEnvironment().getActiveProfiles()).containsExactly(profile);
                     Map<String, StorageProvider> beans = context.getBeansOfType(StorageProvider.class);
@@ -95,8 +110,18 @@ class StorageProfileTest {
                     assertThat(provider.locate(DEDICATED, com.autoreliance.legacyintegration.storage.BucketRole.RAW, DEDICATED + "/raw/documents/x")
                             .bucket()).isEqualTo(expected);
                 });
+                // Task 7.10: under prod every tenant's key is verified at startup; outside prod none is.
+                assertThat(VERIFIED).hasSize(profile.equals("prod") ? 2 : 0);
             }
         }
+    }
+    @Test
+    void theProductionProfileWithoutSseKmsFailsStartup() {
+        runner(null).withPropertyValues("spring.profiles.active=prod", "autoreliance.env=ci").run(context -> assertThat(context).hasFailed()
+                .getFailure().rootCause().isInstanceOf(EncryptionGuard.Refused.class).hasMessageContaining("the prod profile requires sse-kms"));
+        runner(null).withPropertyValues("spring.profiles.active=prod", "autoreliance.env=ci", "storage.encryption.mode=sse-kms",
+                "storage.encryption.key-strategy=shared").run(context -> assertThat(context).hasFailed()
+                        .getFailure().rootCause().hasMessageContaining("the prod profile requires per-tenant"));
     }
     @Test
     void withoutAnEnvironmentNameThereIsNoStorageProviderBean() {

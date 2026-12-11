@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
@@ -14,7 +15,8 @@ import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
  * dedicated-bucket restriction: a tenant whose entry is {@code dedicated} while it has stored objects under the shared layout (committed
  * {@code document} or {@code document_extraction} rows that name a shared bucket, or an object under its prefix in a shared bucket) is
  * refused with {@code LAYOUT_CHANGE_REQUIRES_MIGRATION}, gets one audit event, and is never served from the old layout. Other tenants are
- * served. Nothing here logs a credential.
+ * served. Before any of this, the encryption guard (task 7.10, {@link EncryptionGuard}) resolves the tenants' SSE-KMS keys and, under the
+ * {@code prod} profile, refuses to start unless every tenant has a verified, enabled key. Nothing here logs a credential or a key id.
  */
 public final class StorageInitializer {
     private static final Logger LOG = LoggerFactory.getLogger(StorageInitializer.class);
@@ -33,16 +35,35 @@ public final class StorageInitializer {
     public interface LayoutAudit {
         void layoutRefused(TenantLayout layout, String code, String message);
     }
-    public record Initialized(S3StorageProvider provider, LayoutResolver layouts, CachedStorageCredentials credentials) {
+    public record Initialized(S3StorageProvider provider, LayoutResolver layouts, CachedStorageCredentials credentials, TenantKeys keys) {
+    }
+    /**
+     * The encryption inputs of initialization (task 7.10): whether the {@code prod} profile is active, the encryption settings, and the KMS
+     * key check, created only when the guard verifies keys.
+     */
+    public record Encryption(boolean prod, EncryptionSettings settings, Supplier<KmsKeyVerifier> verifier) {
+        /** Not prod, mode none, strategy none: nothing is encrypted and no key is checked. */
+        public static final Encryption NONE = new Encryption(false, EncryptionSettings.NONE, () -> {
+            throw new IllegalStateException("no KMS key check outside prod");
+        });
     }
     private StorageInitializer() {
     }
     public static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
             Clock clock) {
-        return initialize(env, tenants, secrets, metadata, audit, clock, List.of());
+        return initialize(env, tenants, secrets, metadata, audit, clock, Encryption.NONE, List.of());
+    }
+    public static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
+            Clock clock, Encryption encryption) {
+        return initialize(env, tenants, secrets, metadata, audit, clock, encryption, List.of());
     }
     static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
             Clock clock, List<ExecutionInterceptor> interceptors) {
+        return initialize(env, tenants, secrets, metadata, audit, clock, Encryption.NONE, interceptors);
+    }
+    static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
+            Clock clock, Encryption encryption, List<ExecutionInterceptor> interceptors) {
+        TenantKeys keys = EncryptionGuard.check(encryption.prod(), encryption.settings(), tenants, secrets, encryption.verifier());
         StorageSettings settings = secrets.settings();
         if (settings == null) {
             throw new IllegalStateException("no object-store settings are stored");
@@ -74,7 +95,7 @@ public final class StorageInitializer {
                 LOG.info("storage: tenant {} layout {} (layout entry version {})", layout.tenantId(), layout.layout().value, layout.vaultVersion());
             }
         }
-        return new Initialized(new S3StorageProvider(settings, served, credentials, interceptors), served, credentials);
+        return new Initialized(new S3StorageProvider(settings, served, credentials, keys, interceptors), served, credentials, keys);
     }
     /**
      * Whether the tenant has an object under its prefix in a shared bucket. When the store denies the listing (a dedicated tenant's

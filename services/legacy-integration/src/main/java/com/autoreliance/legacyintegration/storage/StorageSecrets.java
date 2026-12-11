@@ -12,4 +12,18 @@ public interface StorageSecrets {
     StorageCredentials credential(UUID tenantId);
     /** {@code kv/tenants/<tenantId>/storage/layout}: the layout entry and its KV version, or null when none is stored (shared). */
     LayoutResolver.Entry layout(UUID tenantId);
+    /**
+     * {@code kv/tenants/<tenantId>/storage/kms} field {@code keyArn}: the tenant's SSE-KMS key ARN, or null when none is stored (task 7.10).
+     * Read once at initialization, only under {@code storage.encryption.key-strategy=per-tenant}.
+     */
+    default String kmsKeyArn(UUID tenantId) {
+        return null;
+    }
+    /**
+     * {@code kv/platform/storage/kms} field {@code keyArn}: the shared SSE-KMS key ARN, or null when none is stored (task 7.10). Read once
+     * at initialization, only under {@code storage.encryption.key-strategy=shared}, which the {@code prod} profile refuses.
+     */
+    default String sharedKmsKeyArn() {
+        return null;
+    }
 }

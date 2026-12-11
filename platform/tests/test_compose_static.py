@@ -260,10 +260,12 @@ class Services(unittest.TestCase):
         # Task 7.7b: plus the object-store adapter's settings, its own read-write credential, and the layout entry; never the
         # data-readiness credential or the storage admin credential.
         # Task 7.6: plus the Internal_Principal public keys and the cursor key of its REST API.
+        # Task 7.10: plus the per-tenant and the shared SSE-KMS key ARN of the encryption guard.
         self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy),
                          ["kv/data/tenants/+/connectors/*", "kv/data/platform/storage/settings",
                           "kv/data/tenants/+/storage/legacy-integration", "kv/data/tenants/+/storage/layout",
-                          "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing"])
+                          "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing",
+                          "kv/data/tenants/+/storage/kms", "kv/data/platform/storage/kms"])
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
