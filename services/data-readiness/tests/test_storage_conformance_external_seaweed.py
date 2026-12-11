@@ -5,6 +5,7 @@ variables is written and loaded with load_backend, and the data-readiness checks
 evidence. Skipped as BLOCKED when the pinned digest is not in the ledger or the pulled image differs. Needs Docker; all data is fictional."""
 from __future__ import annotations
 import json
+import os
 import re
 import secrets
 import tempfile
@@ -64,7 +65,10 @@ def target():
         environ[f"CONFORMANCE_KEY_{n}"], environ[f"CONFORMANCE_SECRET_{n}"] = key, secret
         credentials[name] = {"accessKeyIdEnv": f"CONFORMANCE_KEY_{n}", "secretAccessKeyEnv": f"CONFORMANCE_SECRET_{n}"}
     with tempfile.TemporaryDirectory() as tmp:
+        # mkdtemp is 0700 on Linux; SeaweedFS runs as a non-root user in the container and must read the mounted config.
+        os.chmod(tmp, 0o755)
         (Path(tmp) / "s3.json").write_text(json.dumps({"identities": identities}), encoding="utf-8")
+        os.chmod(Path(tmp) / "s3.json", 0o644)
         container = (DockerContainer(reference).with_exposed_ports(8333).with_volume_mapping(tmp, "/cfg", "ro")
                      .with_command("server -dir=/data -s3 -s3.port=8333 -s3.config=/cfg/s3.json -master.volumeSizeLimitMB=16 -volume.max=100"))
         container.start()
@@ -79,7 +83,9 @@ def target():
                         s3.create_bucket(Bucket=bucket)
                         break
                     except Exception:  # noqa: BLE001 - SeaweedFS is still starting
-                        assert time.monotonic() < deadline, "SeaweedFS did not accept bucket creation"
+                        if time.monotonic() > deadline:
+                            logs = b"".join(container.get_logs()).decode("utf-8", "replace")[-3000:]
+                            raise AssertionError("SeaweedFS did not accept bucket creation; container log tail: " + logs) from None
                         time.sleep(1)
             backend = {"name": "seaweedfs-external-mode", "production": False, "smokeTest": True, "endpoint": endpoint, "region": "us-east-1",
                        "pathStyle": True, "prefixPolicies": True, "env": ENV, "tenants": {"a": a, "b": b, "dedicated": d}, "credentials": credentials}
