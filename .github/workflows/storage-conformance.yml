@@ -72,12 +72,16 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -q -e libs/python/events -e libs/python/tenancy -e libs/python/observability -e libs/python/api
           python -m pip install --disable-pip-version-check -q -e "services/data-readiness[test]"
-      - name: Python suite against Garage, shared and dedicated layouts
+      - name: Python suite against Garage (both layouts), the backend-file loader, and the external mode end to end on SeaweedFS (SMOKE TEST)
         working-directory: services/data-readiness
-        run: python -m pytest -q -rs tests/test_storage_conformance.py
+        run: >-
+          python -m pytest -q -rs tests/test_storage_conformance.py tests/test_storage_conformance_backend_file.py
+          tests/test_storage_conformance_external_seaweed.py
       - name: Verdict
         if: always()
-        run: python scripts/storage_conformance_report.py services/data-readiness/target/storage-conformance/python-garage.json
+        run: >-
+          python scripts/storage_conformance_report.py services/data-readiness/target/storage-conformance/python-garage.json
+          services/data-readiness/target/storage-conformance/python-seaweedfs-external-mode.json
   seaweedfs-smoke:
     runs-on: ubuntu-latest
     steps:
@@ -96,8 +100,13 @@ jobs:
           echo "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6  maven.tar.gz" | sha512sum -c -
           sudo tar -xzf maven.tar.gz -C /opt
           sudo ln -sf /opt/apache-maven-3.9.16/bin/mvn /usr/local/bin/mvn
-      - name: SMOKE TEST (never release evidence) - shared-layout cross-tenant check against SeaweedFS
-        run: mvn -B -ntp -pl services/legacy-integration -am test -Dtest=StorageConformanceSeaweedSmokeTest,DigestGateTest -Dsurefire.failIfNoSpecifiedTests=false
+      - name: SMOKE TEST (never release evidence) - shared-layout cross-tenant check and the external mode end to end against SeaweedFS
+        run: >-
+          mvn -B -ntp -pl services/legacy-integration -am test
+          -Dtest=StorageConformanceSeaweedSmokeTest,StorageConformanceExternalSeaweedTest,DigestGateTest,ExternalBackendTest
+          -Dsurefire.failIfNoSpecifiedTests=false
       - name: Verdict (BLOCKED when the pinned digest cannot be verified; never success)
         if: always()
-        run: python scripts/storage_conformance_report.py services/legacy-integration/target/storage-conformance/java-seaweedfs-smoke.json
+        run: >-
+          python scripts/storage_conformance_report.py services/legacy-integration/target/storage-conformance/java-seaweedfs-smoke.json
+          services/legacy-integration/target/storage-conformance/java-seaweedfs-external-mode.json

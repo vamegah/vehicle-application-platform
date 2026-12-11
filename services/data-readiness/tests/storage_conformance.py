@@ -44,9 +44,13 @@ class Backend:
         return layout == DEDICATED or self.prefix_policies
 GARAGE = Backend("garage", False)
 SEAWEEDFS = Backend("seaweedfs", True)
+CONFORMANCE = "conformance on a development or CI backend; not production evidence"
+# The evidence label of a SeaweedFS run (ADR-020): a smoke test, never release evidence.
+SMOKE_TEST = ("SMOKE TEST: never release evidence; the authoritative prefix-isolation runs are AWS S3 and Ceph RGW "
+              "before production")
 class Results:
-    def __init__(self, suite: str):
-        self.suite, self.statuses, self.reasons = suite, {}, {}
+    def __init__(self, suite: str, evidence: str = CONFORMANCE):
+        self.suite, self.evidence, self.statuses, self.reasons = suite, evidence, {}, {}
     def passed(self, check: str) -> None:
         self.statuses[check] = PASSED
     def not_applicable(self, check: str, reason: str) -> None:
@@ -56,7 +60,7 @@ class Results:
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{self.suite}.json"
         checks = {c: ({"status": s, "reason": self.reasons[c]} if c in self.reasons else {"status": s}) for c, s in sorted(self.statuses.items())}
-        path.write_text(json.dumps({"suite": self.suite, "evidence": "conformance on a development or CI backend; not production evidence",
+        path.write_text(json.dumps({"suite": self.suite, "evidence": self.evidence,
                                     "checks": checks}, indent=2), encoding="utf-8")
         return path
 def key_id() -> str:
