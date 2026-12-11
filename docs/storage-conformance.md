@@ -9,6 +9,8 @@ backend and both layouts; only the backend settings, the layout entry, and the c
 | Java, legacy-integration (read-write) | `services/legacy-integration/src/test/java/com/autoreliance/legacyintegration/storage/StorageConformanceGarageTest.java` | Garage | `services/legacy-integration/target/storage-conformance/java-garage.json` |
 | Python, data-readiness (read-only, text bucket) | `services/data-readiness/tests/test_storage_conformance.py` | Garage | `services/data-readiness/target/storage-conformance/python-garage.json` |
 | SMOKE TEST, shared-layout cross-tenant check | `services/legacy-integration/src/test/java/com/autoreliance/legacyintegration/storage/StorageConformanceSeaweedSmokeTest.java` | SeaweedFS | `services/legacy-integration/target/storage-conformance/java-seaweedfs-smoke.json` |
+| Java and Python, external backend | `StorageConformanceExternalTest.java`, `tests/test_storage_conformance_external.py` | the file of `STORAGE_CONFORMANCE_BACKEND` | `java-<name>.json`, `python-<name>.json` |
+| SMOKE TEST, the external mode end to end | `StorageConformanceExternalSeaweedTest.java`, `tests/test_storage_conformance_external_seaweed.py` | SeaweedFS from a generated backend file | `java-seaweedfs-external-mode.json`, `python-seaweedfs-external-mode.json` |
 
 Every check records one outcome: `PASSED`, `NOT_APPLICABLE` (the check is aborted and reported skipped, never passed), or `BLOCKED` (the
 backend could not be verified, so the check did not run). `scripts/storage_conformance_report.py` turns the results files into the CI
@@ -93,28 +95,78 @@ workflow.
 
 ## Ceph RGW and AWS S3 (pre-production)
 
-The suites start their backend in a container; running them against Ceph RGW and AWS S3 needs a runner mode that takes the backend from
-configuration instead (endpoint, region, path-style flag, and per-tenant credentials from a non-production Vault path), with the same
-checks and the same results files. That runner mode is not built yet; it is the first item of the checklist below. The backend must be
-provisioned with the production policies of the design:
+The same checks run against an external backend from a description file (task 7.9d): `StorageConformanceExternalTest` (Java) and
+`tests/test_storage_conformance_external.py` (Python) read the file named by `STORAGE_CONFORMANCE_BACKEND`. Without the variable both
+are skipped as NOT RUN and write no results file, so nothing is reported passed. The mode is proved end to end in CI against a SeaweedFS
+container that the test provisions itself (`StorageConformanceExternalSeaweedTest`, `tests/test_storage_conformance_external_seaweed.py`;
+results `java-seaweedfs-external-mode.json` and `python-seaweedfs-external-mode.json`, labelled SMOKE TEST).
 
-- `legacy-integration`, per tenant: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `autoreliance-raw-<env>/<tenantId>/raw/*` and
+The file is kept outside the repository and holds no secret: each credential names the two environment variables that hold its access key
+and secret, exported from a non-production Vault path before the run. A file with a missing item, an `http` endpoint for a backend declared
+`production`, a secret value, or an unset variable is refused with every problem listed.
+
+```json
+{
+  "name": "ceph-rgw-staging",
+  "production": true,
+  "endpoint": "https://rgw.staging.example.internal",
+  "region": "default",
+  "pathStyle": true,
+  "prefixPolicies": true,
+  "env": "stg",
+  "tenants": {
+    "a": "<uuid of a fictional shared tenant A>",
+    "b": "<uuid of a fictional shared tenant B>",
+    "dedicated": "<uuid of a fictional dedicated tenant>"
+  },
+  "credentials": {
+    "legacy-integration:a":         {"accessKeyIdEnv": "SC_LI_A_KEY", "secretAccessKeyEnv": "SC_LI_A_SECRET"},
+    "legacy-integration:b":         {"accessKeyIdEnv": "SC_LI_B_KEY", "secretAccessKeyEnv": "SC_LI_B_SECRET"},
+    "legacy-integration:dedicated": {"accessKeyIdEnv": "SC_LI_D_KEY", "secretAccessKeyEnv": "SC_LI_D_SECRET"},
+    "data-readiness:a":             {"accessKeyIdEnv": "SC_DR_A_KEY", "secretAccessKeyEnv": "SC_DR_A_SECRET"},
+    "data-readiness:b":             {"accessKeyIdEnv": "SC_DR_B_KEY", "secretAccessKeyEnv": "SC_DR_B_SECRET"},
+    "data-readiness:dedicated":     {"accessKeyIdEnv": "SC_DR_D_KEY", "secretAccessKeyEnv": "SC_DR_D_SECRET"},
+    "negative:data-readiness-over-broad": {"accessKeyIdEnv": "SC_NEG_DR_KEY", "secretAccessKeyEnv": "SC_NEG_DR_SECRET"},
+    "negative:tenant-b-over-broad":       {"accessKeyIdEnv": "SC_NEG_B_KEY", "secretAccessKeyEnv": "SC_NEG_B_SECRET"}
+  }
+}
+```
+
+Provision, before the run, exactly what the design's production policies describe; the suite creates no bucket, key, or policy:
+
+- buckets `autoreliance-raw-<env>` and `autoreliance-text-<env>`, and the dedicated pair `autoreliance-{raw,text}-<env>-<dedicated>`;
+- `legacy-integration:a` and `:b`: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `autoreliance-raw-<env>/<tenantId>/raw/*` and
   `autoreliance-text-<env>/<tenantId>/text/*`, and `s3:ListBucket` on each bucket with `StringLike` on `s3:prefix` equal to
   `<tenantId>/raw/*` or `<tenantId>/text/*`; no owner or bucket-management right;
-- `data-readiness`, per tenant: only `s3:GetObject` on `autoreliance-text-<env>/<tenantId>/text/*`; no list, write, or delete
-  permission, and no statement that names the raw bucket;
-- dedicated layout: the same policies written against the tenant's own buckets `autoreliance-{raw,text}-<env>-<tenantId>`.
+- `legacy-integration:dedicated`: the same on the tenant's own buckets;
+- `data-readiness:<tenant>`: only `s3:GetObject` on the tenant's text prefix (`autoreliance-text-<env>/<tenantId>/text/*`, or its own text
+  bucket for the dedicated tenant); no list, write, or delete, and no statement that names a raw bucket;
+- the two negative fixtures, deliberately over-broad, in the non-production account only: `negative:data-readiness-over-broad` with
+  `s3:GetObject` and `s3:ListBucket` on the raw bucket and `s3:PutObject` and `s3:DeleteObject` on the text bucket;
+  `negative:tenant-b-over-broad` with `s3:GetObject` on tenant A's text prefix.
 
-If a backend is incompatible, change the adapter, not the image or the backend.
+Run (the suite deletes every object it wrote and fails if one is left):
+
+```sh
+export STORAGE_CONFORMANCE_BACKEND=/secure/path/ceph-rgw-staging.json   # plus the SC_* variables, exported from Vault
+cd services/legacy-integration && mvn test -Dtest=StorageConformanceExternalTest
+cd services/data-readiness && python -m pytest -q -rs tests/test_storage_conformance_external.py
+python scripts/storage_conformance_report.py services/legacy-integration/target/storage-conformance/java-ceph-rgw-staging.json \
+  services/data-readiness/target/storage-conformance/python-ceph-rgw-staging.json
+```
+
+On a backend with `prefixPolicies: true` every check must be PASSED, the shared-layout store-level cross-tenant check included; only the
+Garage gap test is NOT_APPLICABLE. If a backend is incompatible, change the adapter, not the image or the backend.
 
 ### Pre-production checklist
 
 Run before the first production deployment. Each item stays NOT YET RUN until it has run against the named backend; a SeaweedFS run never
-satisfies an item.
+satisfies an item (the SeaweedFS external-mode run only proves that the runner works).
 
 | Item | Ceph RGW | AWS S3 |
 |---|---|---|
-| External-backend runner mode for the Java and Python suites | NOT YET RUN | NOT YET RUN |
+| External-backend runner mode for the Java and Python suites | BUILT (task 7.9d; proved on SeaweedFS in CI) | BUILT (task 7.9d) |
+| Backend file and credentials provisioned with the production policies (above) | NOT YET RUN | NOT YET RUN |
 | Java suite, shared layout, every check PASSED (store-level cross-tenant included) | NOT YET RUN | NOT YET RUN |
 | Java suite, dedicated layout, every check PASSED | NOT YET RUN | NOT YET RUN |
 | Python suite, shared layout, every check PASSED | NOT YET RUN | NOT YET RUN |

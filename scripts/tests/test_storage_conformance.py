@@ -77,6 +77,10 @@ class Workflow(unittest.TestCase):
         self.assertIn("-Dtest=StorageConformanceSeaweedSmokeTest", self.text)
         self.assertEqual(self.text.count("python scripts/storage_conformance_report.py"), 3)
         self.assertIn("java-seaweedfs-smoke.json", self.text)
+        # Task 7.9d: the external-backend mode runs end to end on SeaweedFS in both languages, and its loaders are tested.
+        for needle in ("StorageConformanceExternalSeaweedTest", "ExternalBackendTest", "tests/test_storage_conformance_external_seaweed.py",
+                       "tests/test_storage_conformance_backend_file.py", "java-seaweedfs-external-mode.json", "python-seaweedfs-external-mode.json"):
+            self.assertIn(needle, self.text)
         self.assertNotRegex(self.text, r"continue-on-error:\s*true", "a BLOCKED or failed run is never turned green")
 if __name__ == "__main__":
     unittest.main()
