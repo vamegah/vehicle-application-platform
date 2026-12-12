@@ -30,7 +30,7 @@ from testcontainers.core.waiting_utils import wait_for_logs
 from app.data_readiness import document_consumer, storage
 from app.data_readiness.document_consumer import DocumentTextHandler, inbox_settings
 from app.data_readiness.resolver import EntityResolver
-from app.data_readiness.storage import LayoutResolver, StorageProvider, StorageSettings
+from app.data_readiness.storage import LayoutConfigurationError, LayoutResolver, StorageProvider, StorageSettings
 from ingest_support import Keys, fictional_vin
 from test_ingest_to_kafka import compose_image, kafka  # noqa: F401 (the kafka fixture)
 from test_migrations import SCHEMA, SERVICE, database, migrated  # noqa: F401 (fixtures)
@@ -38,7 +38,8 @@ GARAGE_IMAGE = "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d834
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 ENV = "dev"
 TOPIC, GROUP, DLT = document_consumer.TOPIC, document_consumer.GROUP, "dlt.data-readiness-document"
-DEDICATED_B = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation", "storage.layout.approval-ref": "FICT-APPROVAL-1"}
+DEDICATED_B = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation", "storage.layout.approval-ref": "DEC-2026-12-01-fictional-1",
+               "storage.layout.approved-at": "2026-12-01"}
 SECRET_RE = re.compile(r"(?i)(secret key:\s*)\S+")
 def text_bucket(tenant: str | None = None) -> str:
     return f"autoreliance-text-{ENV}" + (f"-{tenant}" if tenant else "")
@@ -432,16 +433,20 @@ def test_a_tenant_made_dedicated_while_its_rows_use_the_shared_layout_is_refused
     [audit] = audits(migrated, TENANT_B, second["eventId"])
     assert (audit["action"], audit["result"]) == ("storage.layout-refused", "denied")
     assert delta(before, counts(migrated, TENANT_B)) == {"documents": 0, "vehicles": 0, "events": 0, "inbox": 0}
-def test_a_dedicated_entry_without_its_approval_refuses_the_tenant_and_not_the_other(migrated, kafka, garage, state, consumer, producer):
+def test_a_dedicated_entry_without_its_approval_stops_the_consumer_before_it_starts():
+    # Task 7.12: an invalid entry fails the resolver, so the consumer never starts; nothing is refused per tenant at run time.
     broken = {k: v for k, v in DEDICATED_B.items() if k != "storage.layout.approval-ref"}
-    provider = install(state, garage, layouts_of({TENANT_B: broken}))
+    with pytest.raises(LayoutConfigurationError):
+        layouts_of({TENANT_B: broken})
+def test_an_event_of_a_tenant_the_adapter_did_not_load_is_refused_and_the_other_is_served(migrated, kafka, garage, state, consumer, producer):
+    provider = install(state, garage, LayoutResolver(ENV, [TENANT_A], lambda tenant: (None, None)))
     refused, served = make_event(TENANT_B, vehicle_text()), make_event(TENANT_A, vehicle_text())
     outcomes = run(consumer, producer, [refused, served])
     assert outcomes[refused["eventId"]].failure_kind is FailureKind.TENANT_MISMATCH and outcomes[served["eventId"]].kind is Kind.PROCESSED
-    assert dead_letter(kafka, refused["eventId"])["failureReason"] == "layout-dedicated-without-approval" and provider.reads == 0
+    assert dead_letter(kafka, refused["eventId"])["failureReason"] == "layout-unknown-tenant" and provider.reads == 0
     assert [a["action"] for a in audits(migrated, TENANT_B, refused["eventId"])] == ["storage.layout-refused"]
 def test_the_audit_event_of_a_refusal_is_not_repeated_when_the_record_is_handled_again(migrated, kafka, garage, state, consumer, producer):
-    install(state, garage, layouts_of({TENANT_B: {k: v for k, v in DEDICATED_B.items() if k != "storage.layout.reason"}}))
+    install(state, garage, LayoutResolver(ENV, [TENANT_A], lambda tenant: (None, None)))
     event = make_event(TENANT_B, vehicle_text())
     run(consumer, producer, [event])
     dl = dead_letter(kafka, event["eventId"])

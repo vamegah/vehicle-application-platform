@@ -1,8 +1,11 @@
 """The read-only object-store adapter and the storage layout resolver of data-readiness (task 6.12a; ADR-012, ADR-014,
 ADR-018, ADR-021).
 Layout: `kv/tenants/<tenantId>/storage/layout` holds `storage.layout` (`shared`, the default, or `dedicated`) and, for
-`dedicated`, `storage.layout.reason` and `storage.layout.approval-ref`. A `dedicated` entry without both is a
-configuration error and the tenant is refused (the same rule as legacy-integration). The layout of every authorized tenant
+`dedicated`, `storage.layout.reason` (physical-isolation, cost-allocation, or retention-profile), `storage.layout.approval-ref`
+(the decision-record ID `DEC-YYYY-MM-DD-<slug>` in `docs/decisions/`), and `storage.layout.approved-at` (an ISO-8601 date or
+a timestamp with an offset). A `dedicated` entry without all three, or any other layout value, is a configuration error and
+building the resolver raises `LayoutConfigurationError`, so the process does not start (task 7.12, the same rule as
+legacy-integration); the error names the tenant and the field, never a value. The layout of every authorized tenant
 is read from Vault once, when the resolver is built, and kept with its Vault version and load time; there is no refresh,
 no TTL, and no Vault read on a request. A tenant that was not loaded is refused (fail closed), never guessed as `shared`.
 Buckets: `autoreliance-text-<env>` and `autoreliance-raw-<env>` (shared), with `-<tenantId>` appended (dedicated).
@@ -13,6 +16,7 @@ path-style flag from `kv/platform/storage/settings`; neither is logged, and a cl
 from __future__ import annotations
 import re
 import threading
+from datetime import date, datetime
 import time
 import uuid
 from dataclasses import dataclass
@@ -25,6 +29,10 @@ LAYOUT_PATH = "kv/tenants/{tenant}/storage/layout"
 CREDENTIAL_PATH = "kv/tenants/{tenant}/storage/data-readiness"
 SHARED, DEDICATED = "shared", "dedicated"
 _ENV = re.compile(r"^[a-z0-9]{2,8}$")
+REASONS = frozenset({"physical-isolation", "cost-allocation", "retention-profile"})
+APPROVAL_REF = re.compile(r"^DEC-(\d{4}-\d{2}-\d{2})-[a-z0-9]+(-[a-z0-9]+)*\Z")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\Z")
 _S3_URI = re.compile(r"^s3://([^/]+)/(.+)$")
 class StorageError(Exception):
     """Base of every adapter failure; `reason` is a stable, value-free code."""
@@ -40,8 +48,35 @@ class BucketNotTenants(StorageRefused):
 class KeyNotTenants(StorageRefused):
     reason = "key-not-tenants"
 class LayoutRefused(StorageRefused):
-    """The tenant has no usable layout: unknown to the cache, or a `dedicated` entry that lacks its reason or approval."""
+    """The tenant has no usable layout: it is unknown to the cache."""
     reason = "layout-refused"
+class LayoutConfigurationError(RuntimeError):
+    """A layout entry is invalid: building the resolver fails, so the process does not start (fail closed). `reason` is a
+    stable code; the message names the tenant and the field, never a value."""
+    def __init__(self, tenant: str, reason: str, field: str):
+        super().__init__(f"tenant {tenant}: {reason} ({field})")
+        self.tenant, self.reason = tenant, reason
+def valid_approval_ref(value) -> bool:
+    match = APPROVAL_REF.match(value) if isinstance(value, str) else None
+    return match is not None and _real_date(match.group(1))
+def valid_approved_at(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    if _DATE.match(value):
+        return _real_date(value)
+    if not _TIMESTAMP.match(value):
+        return False
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+def _real_date(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 class StorageAccessDenied(StorageError):
     reason = "storage-access-denied"
 class StorageUnavailable(StorageError):
@@ -91,39 +126,34 @@ class LayoutResolver:
             raise ValueError("the environment name is 2 to 8 lowercase letters or digits")
         self.env = env
         self._layouts: dict[str, TenantLayout] = {}
-        self._refused: dict[str, str] = {}
         for tenant in sorted({str(uuid.UUID(t)) for t in tenants}):
             entry, version = read(tenant)
-            try:
-                layout = self._layout_of(entry)
-                details = ((entry or {}).get("storage.layout.reason"), (entry or {}).get("storage.layout.approval-ref"),
-                           (entry or {}).get("storage.layout.approved-at")) if layout == DEDICATED else (None, None, None)
-                self._layouts[tenant] = TenantLayout(tenant, layout, env, version, clock(), *details)
-            except LayoutRefused as refused:
-                self._refused[tenant] = refused.reason
+            layout = self._layout_of(tenant, entry)
+            details = ((entry or {}).get("storage.layout.reason"), (entry or {}).get("storage.layout.approval-ref"),
+                       (entry or {}).get("storage.layout.approved-at")) if layout == DEDICATED else (None, None, None)
+            self._layouts[tenant] = TenantLayout(tenant, layout, env, version, clock(), *details)
     @staticmethod
-    def _layout_of(entry: dict | None) -> str:
+    def _layout_of(tenant: str, entry: dict | None) -> str:
         value = (entry or {}).get("storage.layout", SHARED)
         if value == SHARED:
             return SHARED
         if value != DEDICATED:
-            raise LayoutRefused("layout-invalid")
-        if not str(entry.get("storage.layout.reason") or "").strip():
-            raise LayoutRefused("layout-dedicated-without-reason")
-        if not str(entry.get("storage.layout.approval-ref") or "").strip():
-            raise LayoutRefused("layout-dedicated-without-approval")
+            raise LayoutConfigurationError(tenant, "layout-invalid", "storage.layout")
+        if entry.get("storage.layout.reason") not in REASONS:
+            raise LayoutConfigurationError(tenant, "layout-dedicated-without-reason", "storage.layout.reason")
+        if not valid_approval_ref(entry.get("storage.layout.approval-ref")):
+            raise LayoutConfigurationError(tenant, "layout-dedicated-without-approval", "storage.layout.approval-ref")
+        if not valid_approved_at(entry.get("storage.layout.approved-at")):
+            raise LayoutConfigurationError(tenant, "layout-dedicated-without-approval-date", "storage.layout.approved-at")
         return DEDICATED
     @classmethod
     def from_vault(cls, client, env: str, tenants: Iterable[str]) -> "LayoutResolver":
         return cls(env, tenants, lambda tenant: _read_layout(client, tenant))
     def layout(self, tenant: str) -> TenantLayout:
-        """The tenant's layout; LayoutRefused for a tenant that was not loaded or whose entry is invalid."""
+        """The tenant's layout; LayoutRefused for a tenant that was not loaded (never guessed as shared)."""
         if tenant in self._layouts:
             return self._layouts[tenant]
-        raise LayoutRefused(self._refused.get(tenant, "layout-unknown-tenant"))
-    def refused(self, tenant: str) -> str | None:
-        """The reason a loaded tenant's entry was refused at initialization, or None."""
-        return self._refused.get(tenant)
+        raise LayoutRefused("layout-unknown-tenant")
     def snapshot(self) -> dict[str, TenantLayout]:
         return dict(self._layouts)
 def _read_kv(client, path: str) -> tuple[dict | None, int | None]:

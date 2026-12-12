@@ -42,7 +42,7 @@ class S3StorageProviderRefusalTest {
     void setUp() throws Exception {
         LayoutResolver resolver = new LayoutResolver("dev", List.of(A, B, C),
                 t -> t.equals(C) ? new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason", "retention-profile",
-                        "storage.layout.approval-ref", "DEC-FICTIONAL-1"), 1) : null,
+                        "storage.layout.approval-ref", "DEC-2026-12-01-fictional-1", "storage.layout.approved-at", "2026-12-01"), 1) : null,
                 Clock.fixed(Instant.parse("2026-12-06T10:00:00Z"), ZoneOffset.UTC));
         ExecutionInterceptor recorder = new ExecutionInterceptor() {
             @Override

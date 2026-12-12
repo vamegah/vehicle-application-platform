@@ -5,7 +5,8 @@ bucket is not what the target tenant's layout resolves to, or whose key does not
 `get_object` and `head_object` before the credential is read, a client is built, or an HTTP request is sent. The adapter uses a
 real boto3 client with a `before-send` hook that records every request, pointed at a local S3 stub that counts what it receives;
 both see zero requests. `check_raw_identifier` (raw role, never requested) refuses the same way. A tenant that is not in the
-registry, or whose layout entry is refused, is refused for every URI. The resolved bucket with a well-formed key is accepted: each
+registry is refused for every URI (an invalid layout entry stops the resolver at startup, task 7.12, so no loaded tenant is
+refused at run time). The resolved bucket with a well-formed key is accepted: each
 operation sends exactly one request, to `/<bucket>/<key>`. The oracle `valid` is written independently of the adapter. All
 tenant IDs and values are fictional.
 """
@@ -25,12 +26,10 @@ from hypothesis import strategies as st
 from app.data_readiness.storage import LayoutResolver, StorageProvider, StorageRefused, StorageSettings
 
 DEDICATED_ENTRY = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation",
-                   "storage.layout.approval-ref": "DEC-FICTIONAL-33"}
-# A dedicated entry without its reason: the Python adapter refuses the tenant at load (the analogue of a refused layout change).
-REFUSED_ENTRY = {"storage.layout": "dedicated", "storage.layout.approval-ref": "DEC-FICTIONAL-33"}
+                   "storage.layout.approval-ref": "DEC-2026-12-12-fictional-33", "storage.layout.approved-at": "2026-12-12"}
 TAIL_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~!"
 ROLES = ("raw", "text")
-REGISTERED, UNKNOWN, REFUSED = "registered", "unknown", "refused"
+REGISTERED, UNKNOWN = "registered", "unknown"
 
 
 # ------------------------------------------------------------------------------------------------ the recording store
@@ -105,8 +104,6 @@ class World:
         return [t for t in self.layouts if not (self.kind == UNKNOWN and t == self.target)]
 
     def entry(self, tenant: str):
-        if self.kind == REFUSED and tenant == self.target:
-            return REFUSED_ENTRY
         return DEDICATED_ENTRY if self.layouts[tenant] else None
 
 
@@ -118,7 +115,7 @@ def worlds(draw):
     env = draw(st.text("abcdefghijklmnopqrstuvwxyz0123456789", min_size=2, max_size=8))
     tenants = draw(st.lists(uuids, min_size=3, max_size=5, unique=True))
     layouts = {t: draw(st.booleans()) for t in tenants}
-    kind = draw(st.sampled_from((REGISTERED, UNKNOWN, REFUSED)))
+    kind = draw(st.sampled_from((REGISTERED, UNKNOWN)))
     # The last tenant is the unknown one when the target is UNKNOWN; otherwise the target is one of the others.
     target = tenants[-1] if kind == UNKNOWN else draw(st.sampled_from(tenants[:-1]))
     return World(env, layouts, target, kind)
@@ -186,7 +183,7 @@ def foreign_keys(w: World, role: str):
 
 
 def valid(w: World, role: str, uri: str) -> bool:
-    """The oracle, independent of the adapter: the target is registered and its entry is valid, the URI names exactly the
+    """The oracle, independent of the adapter: the target is registered, the URI names exactly the
     resolved bucket, and the key is under `<tenantId>/<role>/documents/` (the adapter's document prefix, inside the
     `<tenantId>/<role>/` prefix of Property 33) with something after it and no `..` segment."""
     if w.kind != REGISTERED:
@@ -283,7 +280,7 @@ def test_any_uri_is_refused_unless_it_is_the_resolved_one(case, stub):
 
 @settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(w=worlds().filter(lambda w: w.kind != REGISTERED), role=st.sampled_from(ROLES))
-def test_an_unknown_or_refused_tenant_is_refused_even_for_its_would_be_uri(w, role, stub):
+def test_an_unknown_tenant_is_refused_even_for_its_would_be_uri(w, role, stub):
     uri = f"s3://{w.bucket(role)}/{w.prefix(role)}documents/{uuid.UUID(int=7)}/{'ab' * 32}.txt"
     assert_refused_with_zero_requests(w, role, uri, stub)
 

@@ -6,11 +6,12 @@ import uuid
 import pytest
 from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError
 from app.data_readiness import storage
-from app.data_readiness.storage import (BucketNotTenants, KeyNotTenants, LayoutRefused, LayoutResolver, ObjectMissing, StorageAccessDenied,
+from app.data_readiness.storage import (BucketNotTenants, KeyNotTenants, LayoutConfigurationError, LayoutRefused, LayoutResolver, ObjectMissing, StorageAccessDenied,
                                         StorageProvider, StorageRefused, StorageSettings, StorageUnavailable)
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
 DOC, SHA = str(uuid.UUID(int=7)), "ab" * 32
-DEDICATED_ENTRY = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation", "storage.layout.approval-ref": "FICT-APPROVAL-1"}
+DEDICATED_ENTRY = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation", "storage.layout.approval-ref": "DEC-2026-12-01-fictional-1",
+                   "storage.layout.approved-at": "2026-12-01"}
 def resolver(entries: dict | None = None, tenants=(TENANT_A, TENANT_B), env: str = "dev") -> LayoutResolver:
     entries = entries or {}
     return LayoutResolver(env, tenants, lambda tenant: (entries.get(tenant), 3 if tenant in entries else None), lambda: 1000.0)
@@ -56,21 +57,45 @@ def test_a_dedicated_tenant_gets_its_own_bucket_pair_and_the_other_tenant_stays_
         f"autoreliance-text-dev-{TENANT_A}", f"autoreliance-raw-dev-{TENANT_A}", 3)
     assert layouts.layout(TENANT_B).text_bucket == "autoreliance-text-dev"
 @pytest.mark.parametrize("drop,reason", [("storage.layout.reason", "layout-dedicated-without-reason"),
-                                         ("storage.layout.approval-ref", "layout-dedicated-without-approval")])
-def test_a_dedicated_entry_without_its_reason_or_approval_refuses_the_tenant_only(drop, reason):
+                                         ("storage.layout.approval-ref", "layout-dedicated-without-approval"),
+                                         ("storage.layout.approved-at", "layout-dedicated-without-approval-date")])
+def test_a_dedicated_entry_without_its_reason_approval_or_date_stops_startup(drop, reason):
+    # Task 7.12: one invalid entry fails the resolver (and so the process), as in legacy-integration; the message names the tenant
+    # and the field and never a value.
     entry = {k: v for k, v in DEDICATED_ENTRY.items() if k != drop}
-    layouts = resolver({TENANT_A: entry})
-    with pytest.raises(LayoutRefused) as refused:
-        layouts.layout(TENANT_A)
-    assert refused.value.reason == reason
-    assert layouts.layout(TENANT_B).layout == "shared", "one tenant's configuration error does not stop the others"
+    with pytest.raises(LayoutConfigurationError) as failed:
+        resolver({TENANT_A: entry})
+    assert (failed.value.reason, failed.value.tenant) == (reason, TENANT_A) and drop in str(failed.value)
 @pytest.mark.parametrize("entry", [{"storage.layout": "Dedicated"}, {"storage.layout": ""}, {"storage.layout": "per-tenant"}])
-def test_an_unknown_layout_value_refuses_the_tenant(entry):
-    with pytest.raises(LayoutRefused):
-        resolver({TENANT_A: entry}).layout(TENANT_A)
-def test_a_dedicated_entry_with_a_blank_reason_is_refused():
-    with pytest.raises(LayoutRefused):
-        resolver({TENANT_A: {**DEDICATED_ENTRY, "storage.layout.reason": "  "}}).layout(TENANT_A)
+def test_an_unknown_layout_value_stops_startup(entry):
+    with pytest.raises(LayoutConfigurationError) as failed:
+        resolver({TENANT_A: entry})
+    assert failed.value.reason == "layout-invalid"
+@pytest.mark.parametrize("reason", ["  ", "cheaper", "Physical-Isolation", None])
+def test_a_dedicated_entry_with_a_reason_outside_the_three_stops_startup(reason):
+    with pytest.raises(LayoutConfigurationError):
+        resolver({TENANT_A: {**DEDICATED_ENTRY, "storage.layout.reason": reason}})
+@pytest.mark.parametrize("approval", ["DEC-1", "FICT-APPROVAL-1", "DEC-2026-12-01", "DEC-2026-12-01-", "DEC-2026-13-01-x", "DEC-2026-02-30-x",
+                                      "DEC-2026-12-01-Upper", "DEC-2026-12-01-a--b", "dec-2026-12-01-x", " DEC-2026-12-01-x",
+                                      "DEC-2026-12-01-x\n", "DEC-26-12-01-x", 7])
+def test_the_approval_reference_is_a_decision_record_id_with_a_real_date(approval):
+    with pytest.raises(LayoutConfigurationError) as failed:
+        resolver({TENANT_A: {**DEDICATED_ENTRY, "storage.layout.approval-ref": approval}})
+    assert "storage.layout.approval-ref" in str(failed.value) and (not isinstance(approval, str) or approval.strip() not in str(failed.value))
+@pytest.mark.parametrize("approved_at", ["", " ", "yesterday", "2026-12-32", "2026-02-30", "2026-12-1", "2026-12-01T09:30:00", "12/01/2026",
+                                         "2026-12-01 09:30:00Z", "2026-12-01T25:00:00Z", None])
+def test_the_approval_date_is_a_date_or_a_timestamp_with_an_offset(approved_at):
+    with pytest.raises(LayoutConfigurationError) as failed:
+        resolver({TENANT_A: {**DEDICATED_ENTRY, "storage.layout.approved-at": approved_at}})
+    assert failed.value.reason == "layout-dedicated-without-approval-date"
+@pytest.mark.parametrize("approved_at", ["2026-12-01", "2026-12-01T09:30:00Z", "2026-12-01T09:30:00+01:00", "2026-12-01T09:30:00.250Z"])
+def test_a_valid_approval_date_is_kept(approved_at):
+    assert resolver({TENANT_A: {**DEDICATED_ENTRY, "storage.layout.approved-at": approved_at}}).layout(TENANT_A).approved_at == approved_at
+@pytest.mark.parametrize("reason", ["physical-isolation", "cost-allocation", "retention-profile"])
+def test_each_of_the_three_reasons_is_accepted(reason):
+    layout = resolver({TENANT_A: {**DEDICATED_ENTRY, "storage.layout.reason": reason,
+                                  "storage.layout.approval-ref": "DEC-2026-12-01-retention-profile-acme-1"}}).layout(TENANT_A)
+    assert (layout.layout, layout.reason) == ("dedicated", reason)
 def test_a_tenant_that_was_not_loaded_is_refused_and_never_guessed_as_shared():
     with pytest.raises(LayoutRefused) as refused:
         resolver(tenants=(TENANT_A,)).layout(TENANT_B)

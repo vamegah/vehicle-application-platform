@@ -59,7 +59,8 @@ class Target:
                             aws_secret_access_key=secret_key, config=storage.client_config(self.settings.path_style))
     def build_adapter(self) -> StorageProvider:
         entries = {self.dedicated: {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation",
-                                    "storage.layout.approval-ref": "DEC-FICTIONAL-60"}}
+                                    "storage.layout.approval-ref": "DEC-2026-12-01-fictional-60",
+                                    "storage.layout.approved-at": "2026-12-01"}}
         tenants = sorted({t for s in self.scenarios.values() for t in (s.a, s.b)})
         layouts = LayoutResolver(self.env, tenants, lambda t: (entries.get(t), 1 if t in entries else None))
         def factory(*args, **kwargs):
