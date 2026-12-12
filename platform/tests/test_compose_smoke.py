@@ -302,6 +302,10 @@ class ComposeSmoke(unittest.TestCase):
                         "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing"):
             with self.subTest(path=allowed):
                 self.assertEqual(vault_get(allowed, token)[0], 200)
+        # Task 7.10: the SSE-KMS key paths are readable (404, nothing seeded: local key strategy none), not denied (403).
+        for readable in (f"kv/data/tenants/{TENANT_A}/storage/kms", f"kv/data/tenants/{TENANT_B}/storage/kms", "kv/data/platform/storage/kms"):
+            with self.subTest(path=readable):
+                self.assertEqual(vault_get(readable, token)[0], 404)
         for denied in (f"kv/data/tenants/{TENANT_A}/storage/data-readiness", f"kv/data/tenants/{TENANT_B}/storage/data-readiness",
                        "kv/data/platform/postgres/legacy_integration", "kv/data/platform/redis/broker", f"kv/data/tenants/{TENANT_A}/identity/hmac",
                        f"transit/keys/tenant-{TENANT_A}"):

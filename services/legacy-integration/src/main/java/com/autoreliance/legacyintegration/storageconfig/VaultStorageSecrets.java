@@ -13,7 +13,8 @@ import org.springframework.vault.support.Versioned;
 /**
  * The adapter's configuration from Vault through Spring Vault (task 7.7b), KV version 2 at mount {@code kv}:
  * {@code platform/storage/settings} (endpoint, region, pathStyle), {@code tenants/<tenantId>/storage/legacy-integration} (accessKeyId,
- * secretAccessKey), and {@code tenants/<tenantId>/storage/layout} (the {@code storage.layout*} fields, with the entry's KV version). The
+ * secretAccessKey), and {@code tenants/<tenantId>/storage/layout} (the {@code storage.layout*} fields, with the entry's KV version), and for SSE-KMS (task 7.10)
+ * {@code tenants/<tenantId>/storage/kms} and {@code platform/storage/kms} (keyArn). The
  * legacy-integration token's policy reads these paths read-only. An error names the path kind only, never a value.
  */
 public final class VaultStorageSecrets implements StorageSecrets {
@@ -45,6 +46,18 @@ public final class VaultStorageSecrets implements StorageSecrets {
         Versioned<Map<String, Object>> entry = read("tenants/" + tenantId + "/storage/layout");
         Map<String, String> f = strings(entry, "storage layout");
         return f == null ? null : new LayoutResolver.Entry(f, entry.getVersion() == null ? null : entry.getVersion().getVersion());
+    }
+    @Override
+    public String kmsKeyArn(UUID tenantId) {
+        return keyArn(read("tenants/" + tenantId + "/storage/kms"));
+    }
+    @Override
+    public String sharedKmsKeyArn() {
+        return keyArn(read("platform/storage/kms"));
+    }
+    private static String keyArn(Versioned<Map<String, Object>> secret) {
+        Map<String, String> f = strings(secret, "storage kms");
+        return f == null ? null : f.get("keyArn");
     }
     private Versioned<Map<String, Object>> read(String path) {
         return kv.get(path);

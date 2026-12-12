@@ -44,6 +44,8 @@ import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+import software.amazon.awssdk.services.s3.model.ServerSideEncryption;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 /**
@@ -54,7 +56,9 @@ import software.amazon.awssdk.services.s3.model.S3Object;
  * corrupted upload; the SHA-256 is stored as {@code x-amz-meta-sha256}) and on get (the download is hashed and must match the stored
  * metadata and the expected value). ETags are not compared: under SSE-KMS they are not the MD5 of the object. It deletes with single-object
  * DeleteObject only and sends no ACL, policy, versioning, or tagging call. Every operation is checked against the tenant's cached layout
- * before the credential is resolved or a request is sent, and the adapter logs nothing.
+ * before the credential is resolved or a request is sent, and the adapter logs nothing. Under SSE-KMS (task 7.10) every put sends
+ * {@code x-amz-server-side-encryption: aws:kms} with the tenant's key id, resolved before any request; the response must confirm
+ * {@code aws:kms} and that key, otherwise the object is deleted and the put fails.
  */
 public final class S3StorageProvider implements StorageProvider, AutoCloseable {
     /** The user-metadata name of the stored SHA-256 ({@code x-amz-meta-sha256}). */
@@ -63,14 +67,24 @@ public final class S3StorageProvider implements StorageProvider, AutoCloseable {
     private final S3Client client;
     private final LayoutResolver layouts;
     private final StorageCredentials.Source credentials;
+    private final TenantKeys keys;
     /** The ListObjectsV2 page size; null leaves the store's default (1000). Tests set a small value to exercise pagination. */
     Integer listPageSize;
     public S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials) {
-        this(settings, layouts, credentials, List.of());
+        this(settings, layouts, credentials, TenantKeys.NONE, List.of());
     }
-    /** As the public constructor, with execution interceptors for tests that record or inspect the requests sent. */
+    /** As the three-argument constructor, with the tenant SSE-KMS keys resolved by the encryption guard (task 7.10). */
+    public S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials, TenantKeys keys) {
+        this(settings, layouts, credentials, keys, List.of());
+    }
+    /** As the public constructors, with execution interceptors for tests that record or inspect the requests sent. */
     S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials,
             List<ExecutionInterceptor> interceptors) {
+        this(settings, layouts, credentials, TenantKeys.NONE, interceptors);
+    }
+    S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials, TenantKeys keys,
+            List<ExecutionInterceptor> interceptors) {
+        this.keys = Objects.requireNonNull(keys);
         this.client = client(settings, interceptors);
         this.layouts = Objects.requireNonNull(layouts);
         this.credentials = Objects.requireNonNull(credentials);
@@ -100,18 +114,33 @@ public final class S3StorageProvider implements StorageProvider, AutoCloseable {
     public ObjectInfo put(UUID tenantId, BucketRole role, ObjectLocation location, Path file, String sha256) {
         checked(tenantId, role, location);
         requireSha(sha256);
+        String key = keys.encrypts() ? keys.keyFor(tenantId) : null;
         Digests digests = digest(file);
         if (!digests.sha256().equals(sha256)) {
             throw new StorageException.IntegrityFailure("the file's SHA-256 is not the declared one; nothing was uploaded");
         }
         AwsRequestOverrideConfiguration creds = creds(tenantId);
-        PutObjectRequest request = PutObjectRequest.builder().bucket(location.bucket()).key(location.key())
+        PutObjectRequest.Builder builder = PutObjectRequest.builder().bucket(location.bucket()).key(location.key())
                 .contentLength(digests.size())
                 .contentMD5(Base64.getEncoder().encodeToString(digests.md5()))
                 .contentType(role == BucketRole.RAW ? "application/pdf" : "text/plain; charset=utf-8")
                 .metadata(Map.of(SHA256_METADATA, sha256))
-                .overrideConfiguration(creds).build();
-        call(() -> client.putObject(request, RequestBody.fromFile(file)));
+                .overrideConfiguration(creds);
+        if (key != null) {
+            builder.serverSideEncryption(ServerSideEncryption.AWS_KMS).ssekmsKeyId(key);
+        }
+        PutObjectRequest request = builder.build();
+        PutObjectResponse response = call(() -> client.putObject(request, RequestBody.fromFile(file)));
+        if (key != null && (response.serverSideEncryption() != ServerSideEncryption.AWS_KMS || !key.equals(response.ssekmsKeyId()))) {
+            DeleteObjectRequest delete = DeleteObjectRequest.builder().bucket(location.bucket()).key(location.key()).overrideConfiguration(creds)
+                    .build();
+            try {
+                call(() -> client.deleteObject(delete));
+            } catch (StorageException e) {
+                // nothing references the object, so the orphan reaper deletes it after the grace period
+            }
+            throw new StorageException.EncryptionNotApplied();
+        }
         return new ObjectInfo(location, digests.size(), sha256, null);
     }
     @Override

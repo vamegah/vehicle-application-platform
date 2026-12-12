@@ -96,6 +96,18 @@
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>apache5-client</artifactId>
     </dependency>
+    <!-- Task 7.10: the production encryption startup guard calls KMS DescribeKey for each tenant key (approved by the user on
+         2026-12-10; version from the AWS SDK BOM, ledger row). netty-nio-client is excluded as for s3. -->
+    <dependency>
+      <groupId>software.amazon.awssdk</groupId>
+      <artifactId>kms</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>software.amazon.awssdk</groupId>
+          <artifactId>netty-nio-client</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
     <!-- Task 7.6: the REST API with the shared API library (envelope, problem+json, cursors) and the Internal_Principal filter. Only
          the HTTP parts of tenancy are used: its gRPC interceptor and its Neo4j helpers are excluded (Neo4j belongs to integration
          intelligence only). -->

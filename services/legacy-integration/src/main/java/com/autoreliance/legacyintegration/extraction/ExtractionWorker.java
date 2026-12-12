@@ -235,7 +235,7 @@ public final class ExtractionWorker implements SmartLifecycle {
             }
         } catch (InterruptedException e) {
             // the watchdog settled the job (timeout) or the worker is stopping; the job is queued again on restart if unsettled
-        } catch (StorageException.Refused | StorageException.AccessDenied e) {
+        } catch (StorageException.Refused | StorageException.AccessDenied | StorageException.EncryptionNotApplied e) {
             if (settled.compareAndSet(false, true)) {
                 park(job, e.code());
             }
