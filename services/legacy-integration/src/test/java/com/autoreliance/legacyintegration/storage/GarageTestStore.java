@@ -16,11 +16,13 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * A throwaway Garage for tests (tasks 7.7a and 7.7b): the digest-pinned image of platform/docker-compose.yml in a Testcontainers
  * GenericContainer, a single-node layout, and keys and buckets created on request. The RPC secret and every key are generated at run time.
+ * Task 7.12b: the admin API v2 on port 3903 with a generated admin token, for the storage-provision tests.
  */
 public final class GarageTestStore implements AutoCloseable {
     static final Path SERVICE = Path.of("").toAbsolutePath();
     static final Path REPO = SERVICE.getParent().getParent();
     private final GenericContainer<?> garage;
+    private final String adminToken;
     public static String composeImage(String service) throws Exception {
         String compose = Files.readString(REPO.resolve("platform/docker-compose.yml"));
         Matcher m = Pattern.compile("(?m)^  " + Pattern.quote(service) + ":\\s*\\R(?:\\s+(?:profiles:|#).*\\R)*\\s+image:\\s*(\\S+)").matcher(compose);
@@ -35,6 +37,9 @@ public final class GarageTestStore implements AutoCloseable {
     private GarageTestStore() throws Exception {
         byte[] rpc = new byte[32];
         new SecureRandom().nextBytes(rpc);
+        byte[] admin = new byte[24];
+        new SecureRandom().nextBytes(admin);
+        adminToken = HexFormat.of().formatHex(admin);
         String config = """
                 metadata_dir = "/tmp/meta"
                 data_dir = "/tmp/data"
@@ -48,11 +53,15 @@ public final class GarageTestStore implements AutoCloseable {
                 s3_region = "garage"
                 api_bind_addr = "[::]:3900"
                 root_domain = ".s3.garage.localhost"
-                """.formatted(HexFormat.of().formatHex(rpc));
+
+                [admin]
+                api_bind_addr = "[::]:3903"
+                admin_token = "%s"
+                """.formatted(HexFormat.of().formatHex(rpc), adminToken);
         String image = composeImage("garage");
         assertThat(image).contains("@sha256:");
         garage = new GenericContainer<>(DockerImageName.parse(image)).withCopyToContainer(Transferable.of(config), "/etc/garage.toml")
-                .withExposedPorts(3900).waitingFor(Wait.forListeningPort());
+                .withExposedPorts(3900, 3903).waitingFor(Wait.forListeningPorts(3900));
         garage.start();
         exec("/garage", "layout", "assign", "-z", "dc1", "-c", "1G", awaitNodeId());
         exec("/garage", "layout", "apply", "--version", "1");
@@ -60,6 +69,13 @@ public final class GarageTestStore implements AutoCloseable {
     /** The settings of this store in the production shape: endpoint, region {@code garage}, path-style. */
     public StorageSettings settings() {
         return new StorageSettings(URI.create("http://" + garage.getHost() + ":" + garage.getMappedPort(3900)), "garage", true);
+    }
+    /** The admin API v2 base URL and its bearer token (task 7.12b). */
+    public URI adminUrl() {
+        return URI.create("http://" + garage.getHost() + ":" + garage.getMappedPort(3903));
+    }
+    public String adminToken() {
+        return adminToken;
     }
     public StorageCredentials createKey(String name) throws Exception {
         String key = exec("/garage", "key", "create", name).getStdout();

@@ -98,6 +98,17 @@ public final class StorageInitializer {
         return new Initialized(new S3StorageProvider(settings, served, credentials, keys, interceptors), served, credentials, keys);
     }
     /**
+     * Whether the tenant has an object under {@code <tenantId>/raw/} or {@code <tenantId>/text/} in the shared buckets, listed with the given
+     * credential (task 7.12b: {@code storage-provision} runs the same check as initialization, with the tenant's current credential). A
+     * denied listing counts as none (the committed metadata rows are then the check); any other store failure throws.
+     */
+    public static boolean hasSharedObject(String env, StorageSettings settings, UUID tenant, StorageCredentials credential) {
+        LayoutResolver shared = new LayoutResolver(env, List.of(tenant), t -> null, Clock.systemUTC());
+        try (S3StorageProvider old = new S3StorageProvider(settings, shared, t -> credential)) {
+            return hasObject(old, tenant, BucketRole.RAW) || hasObject(old, tenant, BucketRole.TEXT);
+        }
+    }
+    /**
      * Whether the tenant has an object under its prefix in a shared bucket. When the store denies the listing (a dedicated tenant's
      * credential scoped to its own buckets, as on AWS S3 and Ceph RGW), the adapter cannot see that prefix and the committed metadata rows
      * are the check; any other store failure fails initialization.

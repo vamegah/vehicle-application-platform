@@ -27,9 +27,15 @@ public final class OutboxLayoutAudit implements StorageInitializer.LayoutAudit {
     private final OutboxWriter outbox = new OutboxWriter(LegacyIntegrationPersistence.SCHEMA);
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
+    private final String actor;
     public OutboxLayoutAudit(DataSource dataSource, Clock clock) {
+        this(dataSource, clock, "legacy-integration/storage-adapter");
+    }
+    /** With the service actor id of the refusing component (task 7.12b: {@code legacy-integration/storage-provision}). */
+    public OutboxLayoutAudit(DataSource dataSource, Clock clock, String actor) {
         this.tx = new TenantTransactions(dataSource);
         this.clock = clock;
+        this.actor = actor;
     }
     @Override
     public void layoutRefused(TenantLayout layout, String code, String message) {
@@ -50,7 +56,7 @@ public final class OutboxLayoutAudit implements StorageInitializer.LayoutAudit {
         details.put("resolution", "ADR-022 migration path (Phase 2)");
         ObjectNode payload = JSON.createObjectNode();
         payload.put("sourceContext", "legacy-integration");
-        payload.putObject("actor").put("type", "service").put("id", "legacy-integration/storage-adapter");
+        payload.putObject("actor").put("type", "service").put("id", actor);
         payload.put("action", "storage.layout-refused");
         payload.put("resourceType", "storage-layout");
         payload.put("resourceId", layout.tenantId().toString());

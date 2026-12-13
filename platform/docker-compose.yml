@@ -214,6 +214,10 @@ services:
       VAULT_ADDR: http://vault:8200
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?}
       SERVICE_AUTH_DIR: /vault/file
+      # Task 7.12b: the storage-provision token, on a volume of its own (vault-ops-tokens), and the Garage admin token it stores at
+      # kv/platform/storage/admin.
+      OPS_AUTH_DIR: /vault/logs
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
       PG_DATA_READINESS_PASSWORD: ${PG_DATA_READINESS_PASSWORD:?}
       PG_LEGACY_INTEGRATION_PASSWORD: ${PG_LEGACY_INTEGRATION_PASSWORD:?}
@@ -237,6 +241,8 @@ services:
       # image owns as the vault user (uid 100), so the new volume is writable without running the job as root; the
       # file storage backend is not used in this one-shot container.
       - vault-tokens:/vault/file
+      # Task 7.12b: /vault/logs is the other directory the image owns as the vault user; unused by this one-shot container.
+      - vault-ops-tokens:/vault/logs
     depends_on:
       vault:
         condition: service_healthy
@@ -544,6 +550,30 @@ services:
     # Task 7.5c: the 1 GiB container limit of the extraction design (heap capped by -XX:MaxRAMPercentage=60 in the image).
     mem_limit: 1g
 
+  # Task 7.12b: the operator command storage-provision, the second entry point of the legacy-integration image. Never started by
+  # `up`: run it as `docker compose --profile ops run --rm storage-provision --tenant <tenantId> --operator <principal>`, after
+  # the dedicated layout entry of the approved exception is written, then roll out data-platform (docs/storage-conformance.md).
+  storage-provision:
+    profiles: [ops]
+    image: autoreliance/legacy-integration:dev
+    entrypoint: ["java", "-XX:+ExitOnOutOfMemoryError", "-Dloader.main=com.autoreliance.legacyintegration.provision.StorageProvisionCommand",
+                 "-cp", "/app/app.jar", "org.springframework.boot.loader.launch.PropertiesLauncher"]
+    environment:
+      AUTORELIANCE_ENV: dev
+      AUTORELIANCE_DB_LEGACY_INTEGRATION_URL: jdbc:postgresql://postgres:5432/autoreliance
+      AUTORELIANCE_DB_LEGACY_INTEGRATION_PASSWORD: ${PG_LEGACY_INTEGRATION_PASSWORD:?}
+      VAULT_ADDR: http://vault:8200
+      AUTORELIANCE_VAULT_AUTH_FILE: /vault-ops-token/storage-provision
+    volumes:
+      - vault-ops-tokens:/vault-ops-token:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
+    restart: "no"
+    mem_limit: 512m
+
   # integration-config: integration-intelligence and configuration-assurance in one JVM, two datasources.
   integration-config:
     profiles: [integration-config, all]
@@ -705,6 +735,7 @@ services:
 volumes:
   postgres-data:
   vault-tokens:
+  vault-ops-tokens:
   kafka-data:
   neo4j-data:
   redis-data:
