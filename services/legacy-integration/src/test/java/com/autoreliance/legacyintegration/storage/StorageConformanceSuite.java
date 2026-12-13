@@ -110,7 +110,7 @@ abstract class StorageConformanceSuite {
             @Override
             public LayoutResolver.Entry layout(UUID tenantId) {
                 return tenantId.equals(dedicated) ? new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason",
-                        "physical-isolation", "storage.layout.approval-ref", "DEC-FICTIONAL-50"), 1) : null;
+                        "physical-isolation", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-50", "storage.layout.approved-at", "2026-12-01"), 1) : null;
             }
         };
         adapter = StorageInitializer.initialize(env(), tenants.stream().distinct().toList(), secrets, (t, r, x) -> false, (l, c, m) -> { },

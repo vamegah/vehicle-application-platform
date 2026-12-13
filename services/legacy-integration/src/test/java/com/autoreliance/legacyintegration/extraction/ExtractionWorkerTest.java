@@ -117,7 +117,7 @@ class ExtractionWorkerTest {
             @Override
             public LayoutResolver.Entry layout(UUID tenantId) {
                 return tenantId.equals(dedicated) ? new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason",
-                        "cost-allocation", "storage.layout.approval-ref", "DEC-FICTIONAL-30"), 1) : null;
+                        "cost-allocation", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-30", "storage.layout.approved-at", "2026-12-01"), 1) : null;
             }
         };
         return StorageInitializer.initialize(ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();

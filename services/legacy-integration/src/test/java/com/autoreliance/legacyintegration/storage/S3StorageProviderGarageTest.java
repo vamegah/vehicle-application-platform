@@ -66,7 +66,7 @@ class S3StorageProviderGarageTest {
         settings = garage.settings();
         resolver = new LayoutResolver(ENV, List.of(A, B, C, D, E),
                 t -> t.equals(C) ? new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason", "physical-isolation",
-                        "storage.layout.approval-ref", "DEC-FICTIONAL-2"), 1) : null,
+                        "storage.layout.approval-ref", "DEC-2026-12-01-fictional-2", "storage.layout.approved-at", "2026-12-01"), 1) : null,
                 Clock.systemUTC());
         ExecutionInterceptor recorder = new ExecutionInterceptor() {
             @Override

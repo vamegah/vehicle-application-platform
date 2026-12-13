@@ -8,8 +8,8 @@ Vault nor the object store, and returns no credential, key ARN, document, text, 
   data-readiness outbox before the answer, with the target tenant as the envelope tenant. A call that cannot be audited is answered 503.
   A call without a principal is recorded as operatorPrincipal "unauthenticated"; a malformed tenant has no tenant to record it under,
   so it is logged and answered 400.
-- 404 for a tenant this process did not load; 503 for a tenant whose layout entry was refused at initialization, and on any failure of
-  its own. A 503 never carries a cached value. Only GET is allowed."""
+- 404 for a tenant this process did not load (an invalid layout entry stops the process at startup, task 7.12, so no loaded tenant is
+  refused); 503 on any failure of its own. A 503 never carries a cached value. Only GET is allowed."""
 from __future__ import annotations
 import logging
 import re
@@ -59,16 +59,11 @@ def create_admin_app(layouts: LayoutResolver, process_id: str, audit: Callable[[
         try:
             layout = layouts.layout(tenant_id)
         except LayoutRefused:
-            refused = layouts.refused(tenant_id) is not None
-            result = "error" if refused else "denied"
             try:
-                audit(tenant_id, operator.subject, result, trace_id)
+                audit(tenant_id, operator.subject, "denied", trace_id)
             except Exception:  # noqa: BLE001
                 LOG.exception("the layout-cache audit write failed")
                 return _problem(503, "service-unavailable", "Service Unavailable", "the audit record could not be written", path, trace_id)
-            if refused:
-                return _problem(503, "service-unavailable", "Service Unavailable",
-                                f"the layout of this tenant was refused when {process_id} initialized", path, trace_id)
             return _problem(404, "not-found", "Not Found", "no such tenant", path, trace_id)
         try:
             audit(tenant_id, operator.subject, "allowed", trace_id)

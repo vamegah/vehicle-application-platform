@@ -15,17 +15,17 @@ from app.data_readiness.storage import LayoutResolver, StorageProvider, StorageS
 from ingest_support import Signer, rows, tenant_db
 from test_migrations import REPO, SCHEMA, SERVICE, database, migrated  # noqa: F401 (fixtures)
 TENANT_A, TENANT_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910"
-REFUSED, UNKNOWN = "11111111-2222-4333-8444-555555555555", "99999999-8888-4777-8666-555555555555"
+UNKNOWN = "99999999-8888-4777-8666-555555555555"
 PROCESS = "data-readiness/storage-adapter"
 TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-DEDICATED = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation", "storage.layout.approval-ref": "FICT-APPROVAL-7",
+DEDICATED = {"storage.layout": "dedicated", "storage.layout.reason": "physical-isolation", "storage.layout.approval-ref": "DEC-2026-11-30-fictional-7",
              "storage.layout.approved-at": "2026-11-30T12:00:00Z"}
 LOADED = 1796400000.0
 class Vault:
     """Layout entries by tenant, counting the reads."""
     def __init__(self):
         self.reads = 0
-        self.entries = {TENANT_B: (DEDICATED, 7), REFUSED: ({"storage.layout": "dedicated"}, 2)}
+        self.entries = {TENANT_B: (DEDICATED, 7)}
     def read(self, tenant):
         self.reads += 1
         return self.entries.get(tenant, (None, None))
@@ -37,7 +37,7 @@ def vault():
     return Vault()
 @pytest.fixture(scope="module")
 def layouts(vault):
-    return LayoutResolver("dev", [TENANT_A, TENANT_B, REFUSED], vault.read, lambda: LOADED)
+    return LayoutResolver("dev", [TENANT_A, TENANT_B], vault.read, lambda: LOADED)
 class Failing:
     def __call__(self, *args):
         raise RuntimeError("the outbox is down")
@@ -82,7 +82,7 @@ def test_a_shared_tenant_gets_its_cached_layout_and_one_audit_event(migrated, cl
 def test_a_dedicated_tenant_gets_its_layout_with_the_reason_approval_and_vault_version(client, signer):
     data = call(client, TENANT_B, operator(signer, TENANT_B)).json()["data"]
     assert (data["value"], data["reason"], data["approvalRef"], data["approvedAt"], data["vaultVersion"]) == (
-        "dedicated", "physical-isolation", "FICT-APPROVAL-7", "2026-11-30T12:00:00Z", 7)
+        "dedicated", "physical-isolation", "DEC-2026-11-30-fictional-7", "2026-11-30T12:00:00Z", 7)
 def test_the_audit_event_is_a_valid_operator_audit_event_with_the_target_as_its_tenant(migrated, client, signer):
     from autoreliance_events import Status, validate_inbound
     call(client, TENANT_B, operator(signer, TENANT_B))
@@ -100,7 +100,7 @@ def test_the_vault_is_not_read_on_any_call(client, signer, vault):
     for _ in range(25):
         call(client, TENANT_A, operator(signer, TENANT_A))
         call(client, TENANT_B, operator(signer, TENANT_B))
-    assert vault.reads == reads == 3, "one read per tenant, at initialization only"
+    assert vault.reads == reads == 2, "one read per tenant, at initialization only"
 # ------------------------------------------------------------------------------------------------ denied, refused, failed
 def test_a_tenant_principal_is_forbidden_and_audited(migrated, client, signer):
     before = len(audits(migrated, TENANT_A))
@@ -132,11 +132,11 @@ def test_a_tenant_this_process_did_not_load_is_404_and_audited(migrated, client,
     before = len(audits(migrated, UNKNOWN))
     admin_problem(call(client, UNKNOWN, operator(signer, UNKNOWN)), 404)
     assert [a["result"] for a in new_audits(migrated, UNKNOWN, before)] == ["denied"]
-def test_a_tenant_whose_layout_was_refused_is_503_with_no_value_and_audited_as_an_error(migrated, client, signer):
-    before = len(audits(migrated, REFUSED))
-    body = admin_problem(call(client, REFUSED, operator(signer, REFUSED)), 503)
-    assert "value" not in body and "data" not in body and PROCESS in body["detail"]
-    assert [a["result"] for a in new_audits(migrated, REFUSED, before)] == ["error"]
+def test_an_invalid_layout_entry_stops_the_process_before_the_app_is_built():
+    # Task 7.12: an invalid entry no longer refuses one tenant at run time; the resolver, and so the process, does not start.
+    from app.data_readiness.storage import LayoutConfigurationError
+    with pytest.raises(LayoutConfigurationError):
+        LayoutResolver("dev", [TENANT_A, UNKNOWN], lambda t: ({"storage.layout": "dedicated"}, 2) if t == UNKNOWN else (None, None))
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
 def test_only_get_is_allowed(client, signer, method):
     r = call(client, TENANT_A, operator(signer, TENANT_A), method=method)
@@ -192,7 +192,7 @@ def test_compose_does_not_publish_the_admin_cache_port_and_the_image_carries_the
     dockerfile = (REPO / "platform" / "deployables" / "data-platform" / "Dockerfile.data-readiness").read_text(encoding="utf-8")
     assert "COPY platform/layout-cache-registry.yaml" in dockerfile and "AUTORELIANCE_LAYOUT_CACHE_REGISTRY=/app/layout-cache-registry.yaml" in dockerfile
 # ------------------------------------------------------------------------------------------------ the contract
-def test_the_admin_app_serves_exactly_the_contracted_admin_operation_and_every_answer_conforms(client, signer):
+def test_the_admin_app_serves_exactly_the_contracted_admin_operation_and_every_answer_conforms(client, layouts, signer):
     from fastapi.routing import APIRoute
     from openapi_support import errors, operations
     from test_openapi_conformance import ADMIN_PATHS
@@ -204,7 +204,9 @@ def test_the_admin_app_serves_exactly_the_contracted_admin_operation_and_every_a
     answers = [call(client, TENANT_A, operator(signer, TENANT_A)), call(client, TENANT_B, operator(signer, TENANT_B)),
                call(client, "not-a-uuid", operator(signer, TENANT_A)), call(client, TENANT_A),
                call(client, TENANT_A, signer.token(TENANT_A, roles=("data-engineer",))), call(client, UNKNOWN, operator(signer, UNKNOWN)),
-               call(client, REFUSED, operator(signer, REFUSED))]
+               # 503: the audit record cannot be written
+               call(TestClient(create_admin_app(layouts, PROCESS, Failing(), signer.verifier()), raise_server_exceptions=False), TENANT_A,
+                    operator(signer, TENANT_A))]
     seen = set()
     for r in answers:
         status = str(r.status_code)

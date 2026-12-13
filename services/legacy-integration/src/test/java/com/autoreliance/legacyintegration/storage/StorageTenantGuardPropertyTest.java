@@ -43,7 +43,7 @@ import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
  * tenant IDs and values are fictional.
  */
 class StorageTenantGuardPropertyTest {
-    static final String DEC = "DEC-FICTIONAL-33";
+    static final String DEC = "DEC-2026-12-12-fictional-33";
     static final String TAIL_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~!";
     static HttpServer stub;
     static final List<String> received = new CopyOnWriteArrayList<>();
@@ -254,7 +254,7 @@ class StorageTenantGuardPropertyTest {
     static S3StorageProvider adapter(World w) {
         LayoutResolver resolver = new LayoutResolver(w.env(), registered(w), t -> w.dedicated().get(t)
                 ? new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason", "physical-isolation",
-                        "storage.layout.approval-ref", DEC), 1)
+                        "storage.layout.approval-ref", DEC, "storage.layout.approved-at", "2026-12-12"), 1)
                 : null, Clock.fixed(Instant.parse("2026-12-12T10:00:00Z"), ZoneOffset.UTC));
         if (w.kind() == Target.MIGRATION_REFUSED) {
             resolver = resolver.refusing(Map.of(w.target(), StorageInitializer.MIGRATION_MESSAGE));

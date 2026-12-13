@@ -96,7 +96,7 @@ class StorageInitializerTest {
     }
     static LayoutResolver.Entry dedicated(int version) {
         return new LayoutResolver.Entry(Map.of("storage.layout", "dedicated", "storage.layout.reason", "physical-isolation",
-                "storage.layout.approval-ref", "DEC-FICTIONAL-7", "storage.layout.approved-at", "2026-12-08"), version);
+                "storage.layout.approval-ref", "DEC-2026-12-08-fictional-7", "storage.layout.approved-at", "2026-12-08"), version);
     }
     static String dedicatedBucket(BucketRole role, UUID tenant) {
         return "autoreliance-" + role.segment + "-" + ENV + "-" + tenant;
@@ -241,7 +241,7 @@ class StorageInitializerTest {
                 List<String> audits = auditEvents(refused);
                 assertThat(audits).as("one audit event per refusal").hasSize(1);
                 assertThat(EventValidator.validateInbound(audits.get(0)).status().name()).isEqualTo("VALID");
-                assertThat(audits.get(0)).contains("\"result\": \"denied\"", "LAYOUT_CHANGE_REQUIRES_MIGRATION", "ADR-022", "DEC-FICTIONAL-7",
+                assertThat(audits.get(0)).contains("\"result\": \"denied\"", "LAYOUT_CHANGE_REQUIRES_MIGRATION", "ADR-022", "DEC-2026-12-08-fictional-7",
                         "\"resourceId\": \"" + refused + "\"");
             }
             assertThat(paths).as("store requests for refused tenants").isEmpty();

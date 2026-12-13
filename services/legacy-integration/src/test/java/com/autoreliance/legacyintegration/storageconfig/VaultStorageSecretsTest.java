@@ -71,7 +71,7 @@ class VaultStorageSecretsTest {
         cli("kv", "put", "-mount=kv", "platform/storage/admin", "accessKeyId=GKFICTIONAL3", "secretAccessKey=fictional-admin-secret");
         cli("kv", "put", "-mount=kv", "tenants/" + TENANT + "/storage/layout", "storage.layout=shared");
         cli("kv", "put", "-mount=kv", "tenants/" + TENANT + "/storage/layout", "storage.layout=dedicated", "storage.layout.reason=cost-allocation",
-                "storage.layout.approval-ref=DEC-FICTIONAL-9", "storage.layout.approved-at=2026-12-08");
+                "storage.layout.approval-ref=DEC-2026-12-08-fictional-9", "storage.layout.approved-at=2026-12-08");
     }
     @AfterAll
     static void stop() {
@@ -93,7 +93,7 @@ class VaultStorageSecretsTest {
         LayoutResolver.Entry layout = secrets.layout(TENANT);
         assertThat(layout.version()).isEqualTo(2);
         assertThat(layout.fields()).containsEntry("storage.layout", "dedicated").containsEntry("storage.layout.reason", "cost-allocation")
-                .containsEntry("storage.layout.approval-ref", "DEC-FICTIONAL-9");
+                .containsEntry("storage.layout.approval-ref", "DEC-2026-12-08-fictional-9");
         assertThat(secrets.layout(OTHER)).as("no entry is the shared default").isNull();
         assertThat(secrets.credential(OTHER)).isNull();
     }

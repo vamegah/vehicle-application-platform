@@ -94,7 +94,7 @@ class StorageProfileTest {
     @Test
     void theProductionAndTheLocalProfileUseTheSameAdapterClassUnderBothLayouts() {
         Map<String, String> dedicated = Map.of("storage.layout", "dedicated", "storage.layout.reason", "retention-profile",
-                "storage.layout.approval-ref", "DEC-FICTIONAL-11");
+                "storage.layout.approval-ref", "DEC-2026-12-01-fictional-11", "storage.layout.approved-at", "2026-12-01");
         for (Map<String, String> entry : new Map[] {null, dedicated}) {
             for (String profile : new String[] {"prod", "local"}) {
                 VERIFIED.clear();
@@ -132,7 +132,7 @@ class StorageProfileTest {
     }
     @Test
     void aDedicatedEntryWithoutAReasonFailsStartup() {
-        runner(Map.of("storage.layout", "dedicated", "storage.layout.approval-ref", "DEC-FICTIONAL-12"))
+        runner(Map.of("storage.layout", "dedicated", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-12", "storage.layout.approved-at", "2026-12-01"))
                 .withPropertyValues("autoreliance.env=ci").run(context -> assertThat(context).hasFailed()
                         .getFailure().rootCause().hasMessageContaining("storage.layout.reason"));
     }

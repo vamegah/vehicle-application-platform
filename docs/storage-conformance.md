@@ -174,3 +174,52 @@ satisfies an item (the SeaweedFS external-mode run only proves that the runner w
 | Negative fixture: tenant B key granted tenant A's prefix fails the cross-tenant check | NOT YET RUN | NOT YET RUN |
 | Negative fixture: `data-readiness` key granted the raw bucket fails the raw-bucket denial check | NOT YET RUN | NOT YET RUN |
 | Identity quota checked for the expected tenant count (two credentials per tenant) | NOT YET RUN | NOT YET RUN |
+
+## Dedicated bucket exception: approval path and rollout
+
+A tenant gets its own bucket pair, `autoreliance-raw-{env}-{tenantId}` and `autoreliance-text-{env}-{tenantId}`, only as an approved
+exception (ADR-018, task 7.12). The default is the two shared buckets with the tenant as the key prefix. No code path or environment
+default selects `dedicated`. The key form inside a dedicated bucket is the same (`{tenantId}/{role}/documents/...`), so only the bucket
+name differs, and the same adapter class serves both layouts.
+
+1. **Request.** The tenant administrator asks in writing and names one of three reasons: `physical-isolation`, `cost-allocation`, or
+   `retention-profile` (a retention or immutability profile that a prefix cannot express, such as Object Lock or a separate lifecycle
+   or replication target).
+2. **Approval.** The platform owner approves. In Phase 1 the platform owner is the single approver.
+3. **Recording.** The platform owner commits a dated decision record `docs/decisions/DEC-YYYY-MM-DD-<slug>.md` from
+   [`docs/decisions/TEMPLATE.md`](decisions/TEMPLATE.md). Its file name without `.md` is the approval reference.
+4. **Layout entry.** The operator writes `kv/tenants/<tenantId>/storage/layout` (never `kv/storage/layout/<tenantId>`):
+
+   | Field | Value |
+   |---|---|
+   | `storage.layout` | `dedicated` |
+   | `storage.layout.reason` | one of the three reasons |
+   | `storage.layout.approval-ref` | the decision-record ID, `DEC-YYYY-MM-DD-<slug>` |
+   | `storage.layout.approved-at` | the approval date, an ISO-8601 date or a timestamp with an offset |
+
+   A `dedicated` entry without all three fields, or with a value not of these forms, is a configuration error. Both `legacy-integration`
+   and `data-readiness` refuse to start (fail closed). The error names the tenant and the field, never a value.
+5. **Provisioning.** The operator runs `storage-provision` for the tenant (task 7.12b). It is packaged with the `legacy-integration` image
+   and uses the admin credential at `kv/platform/storage/admin`, which no service policy can read. It creates the two buckets, the
+   tenant's bucket-scoped grants, and the two tenant credentials in Vault, checking before every create, and publishes one
+   `audit.event.recorded` event with the tenant, reason, approval reference, and bucket names. A re-run changes nothing and emits no
+   event. Phase 1 provisions Garage only. AWS S3 (a Terraform module beside `tenant-policy`) and Ceph RGW are open items; on those
+   backends the command refuses.
+6. **Controlled rollout.** The layout is read once, at adapter initialization, and cached (ADR-021). The exception takes effect only after
+   a controlled restart or rollout of every deployable that holds a storage adapter: `data-platform`, which runs `legacy-integration`
+   and `data-readiness`. Until then a running adapter keeps the layout it loaded.
+
+Onboarding rules:
+
+- **Onboarding needs a rollout.** A tenant that was onboarded after an adapter initialized is unknown to its cached registry. That
+  adapter refuses the tenant (fail closed, `LAYOUT_UNKNOWN_TENANT` in `legacy-integration`, `layout-unknown-tenant` in
+  `data-readiness`) until the next rollout. It never guesses `shared`.
+- **Zero stored objects only.** In Phase 1, `dedicated` is allowed only for a tenant with zero stored objects: no committed `document`
+  or `document_extraction` rows, and no object under `<tenantId>/raw/` or `<tenantId>/text/` in the shared buckets. For a tenant with
+  objects, `storage-provision` refuses with `LAYOUT_CHANGE_REQUIRES_MIGRATION`; `legacy-integration` refuses the tenant at adapter
+  initialization with the same code, and `data-readiness` dead-letters its events (`layout-change-with-stored-objects`). Each records
+  an audit event, and none falls back to the shared layout. The resolution is the Phase 2 migration path of ADR-022 (dual-write window, verified background
+  migration, then the flag flip and decommission), with its own dated decision. A flag flip without migration is data loss and is not
+  implemented. The adapter check also holds when `storage-provision` was bypassed and the entry was written to Vault by hand.
+- **Phase 2 trigger.** When a second engineer or a security reviewer joins the project, the exception needs two approvers: the platform
+  owner and security. Phase 1 has no two-approver workflow, field, or task.
