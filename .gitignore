@@ -21,3 +21,7 @@ platform/.env
 # Property-test example databases (task 4.6): Hypothesis and jqwik keep failing examples locally.
 .hypothesis/
 .jqwik-database
+# The transient document of scripts/verify-tenant-onboarding (task 7.13), removed by the script at the end of every run.
+platform/fixtures/documents/*/onboarding-smoke/
+# The compose override of compose smoke test 33 (task 7.13), removed by the test.
+platform/.onboarding-*.override.yml

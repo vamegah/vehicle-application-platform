@@ -321,7 +321,9 @@ class Services(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         expected = module.expected_fixtures()
-        committed = {p for p in (PLATFORM / "fixtures" / "documents").rglob("*") if p.is_file() and p.name != "README.md"}
+        # Task 7.13: the transient onboarding-smoke document of scripts/verify-tenant-onboarding is ignored by git and not a fixture.
+        committed = {p for p in (PLATFORM / "fixtures" / "documents").rglob("*") if p.is_file() and p.name != "README.md"
+                     and "onboarding-smoke" not in p.parts}
         self.assertEqual(committed, set(expected), "the fixture directory holds exactly the generated PDFs")
         for path, data in expected.items():
             with self.subTest(path=path.name):
