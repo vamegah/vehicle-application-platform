@@ -16,7 +16,8 @@ class ComposeFixturesTest {
     void everyComposeFixtureExtractsWithItsLines() throws Exception {
         List<Path> pdfs;
         try (Stream<Path> files = Files.walk(FIXTURES)) {
-            pdfs = files.filter(p -> p.toString().endsWith(".pdf")).sorted().toList();
+            // Task 7.13: a transient onboarding-smoke document of scripts/verify-tenant-onboarding is not a fixture.
+            pdfs = files.filter(p -> p.toString().endsWith(".pdf") && !p.toString().contains("onboarding-smoke")).sorted().toList();
         }
         assertThat(pdfs).hasSize(2);
         PdfBoxTextExtractor extractor = new PdfBoxTextExtractor();

@@ -704,6 +704,46 @@ class ComposeSmoke(unittest.TestCase):
                 directory.rmdir()
             compose("up", "-d")
             wait_for_stack()
+    def test_33_a_newly_onboarded_tenant_is_refused_until_the_rollout_and_served_after_it(self):
+        # Task 7.13: the runbook flow for a new FICTIONAL seed tenant. Step 1: vault-init provisions its layout entry, credentials, and
+        # identity key; the running adapters do not know it, so the smoke ingest fails closed. Step 2: legacy-integration and the
+        # data-readiness consumer are recreated with the tenant in their registry (the rollout). Step 3: the smoke ingest passes.
+        # The services are recreated with the committed registry afterwards.
+        tenant = str(uuid.uuid4())
+        seeds = re.search(r'(?m)^  SEED_TENANT_IDS: &seed-tenant-ids "([^"]+)"$', (PLATFORM / "docker-compose.yml").read_text(encoding="utf-8")).group(1)
+        registry = f"{seeds} {tenant}"
+        override = PLATFORM / f".onboarding-{self.run_id}.override.yml"
+        override.write_text("services:\n"
+                            f"  vault-init:\n    environment:\n      SEED_TENANT_IDS: \"{registry}\"\n"
+                            f"  legacy-integration:\n    environment:\n      AUTORELIANCE_CONNECTORS_TENANTS: \"{registry}\"\n"
+                            f"  data-readiness-consumer:\n    environment:\n      AUTORELIANCE_AUTHORIZED_TENANTS: \"{registry}\"\n",
+                            encoding="utf-8")
+        files = ["-f", "docker-compose.yml", "-f", override.name]
+        script = REPO / "scripts" / "verify-tenant-onboarding"
+
+        def verify(timeout: int) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(script), "--tenant", tenant, "--timeout", str(timeout)], cwd=REPO, capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", timeout=timeout + 120)
+        try:
+            compose(*files, "run", "--rm", "--no-deps", "vault-init", timeout=300)
+            status, _ = vault_get(f"kv/data/tenants/{tenant}/storage/layout", self.env["VAULT_DEV_ROOT_TOKEN"])
+            self.assertEqual(status, 200, "step 1 provisioned the layout entry")
+            before = verify(60)
+            self.assertEqual(before.returncode, 1, before.stdout + before.stderr)
+            self.assertIn(f"tenant {tenant} is not served", before.stderr)
+            compose(*files, "up", "-d", "--no-deps", "--force-recreate", "legacy-integration", "data-readiness-consumer", timeout=600)
+            wait_for_stack()
+            after = verify(300)
+            self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
+            self.assertIn(f"tenant {tenant} is served", after.stdout)
+            self.assertIn("autoreliance-raw-dev", after.stdout)
+            for secret in (self.env["GARAGE_ADMIN_TOKEN"], self.env["VAULT_DEV_ROOT_TOKEN"], self.pg_secret("legacy_integration")):
+                self.assertNotIn(secret, before.stdout + before.stderr + after.stdout + after.stderr)
+            self.assertFalse((PLATFORM / "fixtures" / "documents" / tenant).exists(), "the transient document was removed")
+        finally:
+            override.unlink(missing_ok=True)
+            compose("up", "-d", "--no-deps", "--force-recreate", "legacy-integration", "data-readiness-consumer", timeout=600)
+            wait_for_stack()
     def test_27_the_consumer_reads_only_the_text_bucket_and_holds_no_legacy_integration_credential(self):
         env = compose("exec", "-T", "data-readiness-consumer", "env").stdout
         for needle in ("LEGACY_INTEGRATION", "legacy_integration", "SECRET_ACCESS_KEY", "ACCESS_KEY_ID"):
