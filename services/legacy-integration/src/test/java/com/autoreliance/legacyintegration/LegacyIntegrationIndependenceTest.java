@@ -54,11 +54,14 @@ class LegacyIntegrationIndependenceTest {
         // Task 7.7: the S3-compatible StorageProvider adapter (storage/) calls the object store through the AWS SDK and its pinned
         // apache5 HTTP client. No other class of the service may hold an HTTP client or the AWS SDK: there is no HTTP call to another
         // context on a data path (ADR-024).
+        // Task 7.12b: the operator command storage-provision (provision/) calls the object store's admin API (Garage admin API v2,
+        // JDK HttpClient). It runs only as its own process, is never part of the service, and calls no other context.
         Path ci = SERVICE.resolve("src/main/java/com/autoreliance/legacyintegration/connector/ci");
         Path storage = SERVICE.resolve("src/main/java/com/autoreliance/legacyintegration/storage");
+        Path provision = SERVICE.resolve("src/main/java/com/autoreliance/legacyintegration/provision");
         List<String> offenders = new ArrayList<>();
         for (Path f : files()) {
-            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main")) || f.startsWith(ci) || f.startsWith(storage)) {
+            if (!f.toString().endsWith(".java") || !f.startsWith(SERVICE.resolve("src/main")) || f.startsWith(ci) || f.startsWith(storage) || f.startsWith(provision)) {
                 continue;
             }
             String text = Files.readString(f);

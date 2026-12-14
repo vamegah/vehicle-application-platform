@@ -9,6 +9,8 @@
 #   - the gateway's Internal_Principal signing key (transit/keys/internal-principal, ed25519)
 #   - kv/platform/redis/broker and kv/platform/redis/cache (one local Redis, logical DB 0 and 1)
 #   - kv/platform/storage/settings (endpoint, region garage, path-style)
+#   - kv/platform/storage/admin (backend garage, the Garage admin API URL and token) for the operator command storage-provision
+#     (task 7.12b); no service policy reads it
 #   - kv/platform/api/cursor-signing (kid, key: a random 32-byte HMAC key for list cursors, task 4.8; generated here and
 #     never printed)
 #   - kv/platform/postgres/<role> for each per-context login role of the PostgreSQL bootstrap (task 1.3)
@@ -21,11 +23,14 @@
 #     two PostgreSQL credentials, every tenant's identity key (task 6.2), and the public keys of the Internal_Principal
 #     signer (a read of the transit key returns public keys only, task 6.7a), and the cursor signing key (task 6.7b); the token goes to
 #     $SERVICE_AUTH_DIR/<service> on a shared volume, never to the log
+#   - the storage-provision policy and token (task 7.12b): the token goes to $OPS_AUTH_DIR/storage-provision on a volume of its
+#     own, which only the storage-provision service (compose profile ops) mounts
 set -eu
 
 : "${VAULT_ADDR:?}" "${VAULT_TOKEN:?}" "${SEED_TENANT_IDS:?}" "${REDIS_PASSWORD:?}"
 : "${LEGACY_INTEGRATION_ACCESS_KEY_ID:?}" "${LEGACY_INTEGRATION_SECRET_ACCESS_KEY:?}"
 : "${DATA_READINESS_ACCESS_KEY_ID:?}" "${DATA_READINESS_SECRET_ACCESS_KEY:?}"
+: "${GARAGE_ADMIN_TOKEN:?}"
 : "${PG_DATA_READINESS_PASSWORD:?}" "${PG_LEGACY_INTEGRATION_PASSWORD:?}" "${PG_INTEGRATION_PASSWORD:?}" "${PG_CONFIGURATION_PASSWORD:?}" "${PG_RELEASE_PASSWORD:?}" "${PG_AUDIT_PASSWORD:?}" "${PG_AUDIT_APP_PASSWORD:?}"
 : "${PG_DATA_READINESS_RELAY_PASSWORD:?}" "${PG_LEGACY_INTEGRATION_RELAY_PASSWORD:?}" "${PG_INTEGRATION_RELAY_PASSWORD:?}" "${PG_CONFIGURATION_RELAY_PASSWORD:?}" "${PG_RELEASE_RELAY_PASSWORD:?}"
 
@@ -68,6 +73,7 @@ ensure_transit_key internal-principal ed25519
 ensure_kv platform/redis/broker url="redis://default:${REDIS_PASSWORD}@redis:6379/0"
 ensure_kv platform/redis/cache url="redis://default:${REDIS_PASSWORD}@redis:6379/1"
 ensure_kv platform/storage/settings endpoint="http://garage:3900" region="garage" pathStyle="true"
+ensure_kv platform/storage/admin backend="garage" adminUrl="http://garage:3903" adminToken="${GARAGE_ADMIN_TOKEN}"
 if ! vault kv get -mount=kv platform/api/cursor-signing >/dev/null 2>&1; then
   cursor_key=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
   ensure_kv platform/api/cursor-signing kid="k1" key="$cursor_key"
@@ -139,5 +145,21 @@ EOF
   chmod 0444 "$SERVICE_AUTH_DIR/legacy-integration.tmp"
   mv -f "$SERVICE_AUTH_DIR/legacy-integration.tmp" "$SERVICE_AUTH_DIR/legacy-integration"
   log "wrote the legacy-integration Vault token (policy legacy-integration)"
+fi
+if [ -n "${OPS_AUTH_DIR:-}" ] && [ -d "$OPS_AUTH_DIR" ]; then
+  # Task 7.12b: the operator command storage-provision reads the storage admin credential, the backend settings, and the tenant's
+  # layout entry, and reads and writes only the tenant's two storage credentials. No other path, no list, no delete.
+  vault policy write storage-provision - >/dev/null <<'EOF'
+path "kv/data/platform/storage/admin" { capabilities = ["read"] }
+path "kv/data/platform/storage/settings" { capabilities = ["read"] }
+path "kv/data/tenants/+/storage/layout" { capabilities = ["read"] }
+path "kv/data/tenants/+/storage/legacy-integration" { capabilities = ["read", "create", "update"] }
+path "kv/data/tenants/+/storage/data-readiness" { capabilities = ["read", "create", "update"] }
+EOF
+  umask 077
+  vault token create -orphan -policy=storage-provision -period=768h -display-name=storage-provision -field=token > "$OPS_AUTH_DIR/storage-provision.tmp"
+  chmod 0444 "$OPS_AUTH_DIR/storage-provision.tmp"
+  mv -f "$OPS_AUTH_DIR/storage-provision.tmp" "$OPS_AUTH_DIR/storage-provision"
+  log "wrote the storage-provision Vault token (policy storage-provision)"
 fi
 log "done"

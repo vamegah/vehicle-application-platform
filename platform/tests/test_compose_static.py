@@ -34,6 +34,8 @@ DEPLOYABLES = {
     "release-assurance": "release-assurance", "release-assurance-sidecar": "release-assurance", "api-gateway": "api-gateway",
     "audit-sink": "audit-sink", "web": "web",
 }
+# Task 7.12b: operator commands, never started by `up` (compose profile ops only).
+OPS = {"storage-provision"}
 # Task 6.1: the Celery worker and beat also need their broker, the one local Redis; the API enqueues ingestions on it (task 6.7a).
 CELERY = {"data-readiness-worker", "data-readiness-beat", "data-readiness-api"}
 # Task 6.12b: the document consumer needs the migrated schema but neither the broker nor the object store to start.
@@ -109,7 +111,7 @@ class Services(unittest.TestCase):
         self.svc = services(compose_text())
 
     def test_the_infrastructure_and_deployable_services_exist(self):
-        self.assertEqual(set(self.svc), CORE | SUPPORTING | set(DEPLOYABLES))
+        self.assertEqual(set(self.svc), CORE | SUPPORTING | set(DEPLOYABLES) | OPS)
 
     def test_profiles_let_each_deployable_start_with_only_postgres_kafka_and_vault(self):
         for name in CORE:
@@ -269,6 +271,38 @@ class Services(unittest.TestCase):
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
+    def test_storage_provision_is_an_ops_only_command_of_the_legacy_integration_image_with_its_own_token(self):
+        # Task 7.12b: the second entry point of the legacy-integration jar; profile ops only (never in all), its own token on its own
+        # volume, which no service mounts.
+        block = self.svc["storage-provision"]
+        self.assertIn("    profiles: [ops]\n", block)
+        self.assertIn("    image: autoreliance/legacy-integration:dev\n", block)
+        self.assertIn("-Dloader.main=com.autoreliance.legacyintegration.provision.StorageProvisionCommand", block)
+        self.assertIn('"org.springframework.boot.loader.launch.PropertiesLauncher"', block)
+        self.assertIn("AUTORELIANCE_VAULT_AUTH_FILE: /vault-ops-token/storage-provision", block)
+        self.assertIn("- vault-ops-tokens:/vault-ops-token:ro", block)
+        self.assertIn('restart: "no"', block)
+        self.assertNotIn("ports:", block)
+        mounts = [name for name, b in self.svc.items() if "vault-ops-tokens:" in b]
+        self.assertEqual(sorted(mounts), ["storage-provision", "vault-init"])
+        self.assertIn("- vault-ops-tokens:/vault/logs\n", self.svc["vault-init"])
+        self.assertTrue((PLATFORM.parent / "services/legacy-integration/src/main/java/com/autoreliance/legacyintegration/provision/"
+                         "StorageProvisionCommand.java").is_file())
+    def test_the_storage_provision_policy_reads_the_admin_credential_and_writes_only_the_two_tenant_credentials(self):
+        text = VAULT_INIT.read_text(encoding="utf-8")
+        policy = text.split("vault policy write storage-provision", 1)[1].split("EOF", 2)[1]
+        self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \[([^\]]+)\] \}', policy), [
+            ("kv/data/platform/storage/admin", '"read"'), ("kv/data/platform/storage/settings", '"read"'),
+            ("kv/data/tenants/+/storage/layout", '"read"'),
+            ("kv/data/tenants/+/storage/legacy-integration", '"read", "create", "update"'),
+            ("kv/data/tenants/+/storage/data-readiness", '"read", "create", "update"')])
+        self.assertNotRegex(policy, r"delete|list|sudo|patch")
+        self.assertIn('ensure_kv platform/storage/admin backend="garage" adminUrl="http://garage:3903" adminToken="${GARAGE_ADMIN_TOKEN}"', text)
+        # No service policy can read the admin credential.
+        for service in ("data-readiness", "legacy-integration"):
+            with self.subTest(service=service):
+                service_policy = text.split(f"vault policy write {service} -", 1)[1].split("EOF", 2)[1]
+                self.assertNotIn("storage/admin", service_policy)
     def test_legacy_integration_discovers_the_fictional_fixture_documents_from_a_read_only_mount(self):
         # Task 7.5c: the directory document source over platform/fixtures/documents, mounted read-only (input only), and the 1 GiB limit
         # of the extraction design with the heap at 60 % of it.

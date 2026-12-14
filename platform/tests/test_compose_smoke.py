@@ -280,7 +280,9 @@ class ComposeSmoke(unittest.TestCase):
         # Task 6.7a: the transit read returns the signer's public keys (the private key never leaves Vault) and nothing else
         # of transit: another key (a tenant's) and the signing operation stay denied.
         for path in ("kv/data/platform/redis/cache", "kv/data/platform/postgres/release", f"transit/keys/tenant-{TENANT_A}",
-                     f"kv/data/tenants/{TENANT_A}/storage/legacy-integration"):
+                     f"kv/data/tenants/{TENANT_A}/storage/legacy-integration",
+                     # Task 7.12b: the storage admin credential of storage-provision is readable by no service.
+                     "kv/data/platform/storage/admin"):
             with self.subTest(path=path):
                 self.assertEqual(vault_get(path, token)[0], 403)
 
@@ -308,7 +310,7 @@ class ComposeSmoke(unittest.TestCase):
                 self.assertEqual(vault_get(readable, token)[0], 404)
         for denied in (f"kv/data/tenants/{TENANT_A}/storage/data-readiness", f"kv/data/tenants/{TENANT_B}/storage/data-readiness",
                        "kv/data/platform/postgres/legacy_integration", "kv/data/platform/redis/broker", f"kv/data/tenants/{TENANT_A}/identity/hmac",
-                       f"transit/keys/tenant-{TENANT_A}"):
+                       f"transit/keys/tenant-{TENANT_A}", "kv/data/platform/storage/admin"):
             with self.subTest(path=denied):
                 self.assertEqual(vault_get(denied, token)[0], 403)
     def test_05_storage_settings_and_per_tenant_credentials(self):

@@ -36,7 +36,9 @@ class LegacyIntegrationSchemaTest {
     static final String H1 = "1".repeat(64);
     static final String H2 = "2".repeat(64);
     static final Set<String> TABLES = Set.of("outbox", "connector_checkpoint", "connector_run", "document", "document_extraction",
-            "source_record_published", "inbox_event", "identity_software_artifact", "test_result_published", "test_result_pending");
+            "source_record_published", "inbox_event", "identity_software_artifact", "test_result_published", "test_result_pending",
+            // Task 7.12b: the dedicated-bucket provisioning record (V10).
+            "storage_provisioning");
     // Task 7.3a: the FICTIONAL seed source tables of the Sample_Connector (V4).
     static final Set<String> SEED_TABLES = Set.of("seed_erp_material", "seed_erp_vendor", "seed_erp_purchase_order", "seed_erp_purchase_order_item",
             "seed_mes_work_order", "seed_mes_work_order_software", "seed_mes_quality_inspection", "seed_mes_inspection_defect");
@@ -160,6 +162,9 @@ class LegacyIntegrationSchemaTest {
         INSERTS.put("test_result_pending", t -> () -> inTenant(t, "INSERT INTO " + SCHEMA + ".test_result_pending (tenant_id, test_result_id, "
                 + "connector_name, payload, ecu, firmware_version, calibration_id) VALUES (?::uuid, ?::uuid, 'jenkins', '{}'::jsonb, 'E', 'F', 'C')", t,
                 UUID.randomUUID().toString()));
+        INSERTS.put("storage_provisioning", t -> () -> inTenant(t, "INSERT INTO " + SCHEMA + ".storage_provisioning (tenant_id, approval_ref, "
+                + "reason, raw_bucket, text_bucket, operator, audit_event_id) VALUES (?::uuid, 'DEC-2026-12-13-fictional', 'physical-isolation', "
+                + "'autoreliance-raw-ci-x', 'autoreliance-text-ci-x', 'fictional-operator', ?::uuid)", t, UUID.randomUUID().toString()));
         INSERTS.put("identity_software_artifact", t -> () -> inTenant(t, "INSERT INTO " + SCHEMA + ".identity_software_artifact (tenant_id, "
                 + "canonical_id, ecu, firmware_version, calibration_id, entity_version) VALUES (?::uuid, ?::uuid, 'FICT-ECU', '1.0.0', 'FICT-CAL', 1)",
                 t, UUID.randomUUID().toString()));
@@ -173,7 +178,7 @@ class LegacyIntegrationSchemaTest {
         try (Connection c = connect()) {
             List<List<Object>> history = rows(c, "SELECT version, success FROM " + SCHEMA + ".flyway_schema_history WHERE version IS NOT NULL ORDER BY installed_rank");
             assertThat(history).containsExactly(List.of("1", true), List.of("2", true), List.of("3", true), List.of("4", true), List.of("5", true), List.of("6", true),
-                List.of("7", true), List.of("8", true), List.of("9", true));
+                List.of("7", true), List.of("8", true), List.of("9", true), List.of("10", true));
             Set<String> tables = new TreeSet<>();
             for (List<Object> r : rows(c, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                     + "WHERE n.nspname = ? AND c.relkind = 'r' AND c.relname <> 'flyway_schema_history'", SCHEMA)) {

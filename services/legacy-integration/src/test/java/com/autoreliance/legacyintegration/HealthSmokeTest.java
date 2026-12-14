@@ -32,7 +32,9 @@ class HealthSmokeTest {
     static final List<String> BASELINE_TABLES = List.of("outbox", "connector_checkpoint", "connector_run", "document", "document_extraction",
             "source_record_published", "inbox_event", "identity_software_artifact", "test_result_published",
             "test_result_pending", "seed_erp_material", "seed_erp_vendor", "seed_erp_purchase_order", "seed_erp_purchase_order_item",
-            "seed_mes_work_order", "seed_mes_work_order_software", "seed_mes_quality_inspection", "seed_mes_inspection_defect");
+            "seed_mes_work_order", "seed_mes_work_order_software", "seed_mes_quality_inspection", "seed_mes_inspection_defect",
+            // Task 7.12b: the dedicated-bucket provisioning record (V10).
+            "storage_provisioning");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {

@@ -204,7 +204,18 @@ name differs, and the same adapter class serves both layouts.
    tenant's bucket-scoped grants, and the two tenant credentials in Vault, checking before every create, and publishes one
    `audit.event.recorded` event with the tenant, reason, approval reference, and bucket names. A re-run changes nothing and emits no
    event. Phase 1 provisions Garage only. AWS S3 (a Terraform module beside `tenant-policy`) and Ceph RGW are open items; on those
-   backends the command refuses.
+   backends the command refuses. In compose:
+
+   ```sh
+   docker compose --profile ops run --rm storage-provision --tenant <tenantId> --operator <principal>
+   ```
+
+   Exit 0: provisioned, or already provisioned (nothing changed, or a drifted grant or credential repaired, with no second event);
+   2: refused (`LAYOUT_INVALID`, `LAYOUT_NOT_DEDICATED`, `BUCKET_NAME_TOO_LONG`, `BACKEND_NOT_SUPPORTED`,
+   `LAYOUT_CHANGE_REQUIRES_MIGRATION`, or invalid arguments); 1: failed (Vault, the database, or the store). The command creates
+   nothing until every check passes. It replaces the tenant's shared-bucket credentials with its dedicated keys, so the tenant keeps no
+   access to the shared buckets. `--operator` is recorded in the audit event as the claimed operator: the command has no verified
+   identity.
 6. **Controlled rollout.** The layout is read once, at adapter initialization, and cached (ADR-021). The exception takes effect only after
    a controlled restart or rollout of every deployable that holds a storage adapter: `data-platform`, which runs `legacy-integration`
    and `data-readiness`. Until then a running adapter keeps the layout it loaded.
