@@ -241,6 +241,25 @@ def test_a_dedicated_tenant_reads_from_its_own_bucket(migrated, garage, state, c
     assert f"autoreliance-text-{ENV}-{TENANT_B}/" in event["payload"]["textUri"]
     assert run(consumer, producer, [event])[event["eventId"]].kind is Kind.PROCESSED
     assert delta(before, counts(migrated, TENANT_B)) == {"documents": 1, "vehicles": 1, "events": 1, "inbox": 1} and provider.reads == 1
+def test_an_event_of_a_dedicated_tenant_that_names_the_shared_text_bucket_is_dead_lettered_with_no_request(migrated, kafka, garage, state, consumer,
+                                                                                                         producer):
+    # Task 7.12c (cross-context): data-readiness resolves the dedicated tenant's bucket from the same entry as legacy-integration
+    # (libs/test-vectors/storage-layout.json); an event that names the shared text bucket for that tenant goes to the DLT before any
+    # request, with an audit event, and nothing is written.
+    provider = install(state, garage, layouts_of({TENANT_B: DEDICATED_B}))
+    before = counts(migrated, TENANT_B)
+    event = make_event(TENANT_B, vehicle_text(), garage=garage, stored=True, dedicated=True)
+    shared_uri = event["payload"]["textUri"].replace(f"s3://{text_bucket(TENANT_B)}/", f"s3://{text_bucket()}/", 1)
+    assert shared_uri != event["payload"]["textUri"]
+    garage.client("writer").put_object(Bucket=text_bucket(), Key=shared_uri.split("/", 3)[3], Body=vehicle_text().encode())
+    event["payload"]["textUri"] = shared_uri
+    outcome = run(consumer, producer, [event])[event["eventId"]]
+    assert (outcome.kind, outcome.attempts, outcome.failure_kind) == (Kind.DEAD_LETTERED, 1, FailureKind.TENANT_MISMATCH)
+    assert provider.reads == 0, "refused before any request"
+    assert dead_letter(kafka, event["eventId"])["failureReason"] == "bucket-not-tenants"
+    [audit] = audits(migrated, TENANT_B, event["eventId"])
+    assert (audit["action"], audit["result"]) == ("storage.tenant-mismatch", "denied")
+    assert delta(before, counts(migrated, TENANT_B)) == {"documents": 0, "vehicles": 0, "events": 0, "inbox": 0}
 def test_text_without_labelled_blocks_stores_only_the_document_row(migrated, garage, state, consumer, producer):
     install(state, garage)
     before = counts(migrated, TENANT_A)

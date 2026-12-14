@@ -57,10 +57,10 @@ jobs:
       - name: Report and workflow tests
         run: python -m unittest discover -s scripts/tests -p "test_storage_conformance.py" -v
       - name: Java suite against Garage, shared and dedicated layouts
-        run: mvn -B -ntp -pl services/legacy-integration -am test -Dtest=StorageConformanceGarageTest -Dsurefire.failIfNoSpecifiedTests=false
+        run: mvn -B -ntp -pl services/legacy-integration -am test -Dtest=StorageConformanceGarageTest,StorageConformanceProvisionedTest -Dsurefire.failIfNoSpecifiedTests=false
       - name: Verdict
         if: always()
-        run: python scripts/storage_conformance_report.py services/legacy-integration/target/storage-conformance/java-garage.json
+        run: python scripts/storage_conformance_report.py services/legacy-integration/target/storage-conformance/java-garage.json services/legacy-integration/target/storage-conformance/java-garage-provisioned.json
   python-garage:
     runs-on: ubuntu-latest
     steps:

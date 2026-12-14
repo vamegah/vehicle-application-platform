@@ -382,6 +382,20 @@ class ComposeSmoke(unittest.TestCase):
 
     # --------------------------------------------------------------------------------------- idempotency
 
+    def test_12b_storage_provision_runs_from_the_image_and_refuses_a_tenant_without_a_dedicated_entry(self):
+        # Task 7.12c: the operator command starts from the legacy-integration image (PropertiesLauncher, its Vault token on the
+        # vault-ops-tokens volume, the database) and, for a FICTIONAL tenant with no layout entry, refuses before creating anything.
+        tenant = str(uuid.uuid4())
+        before = compose("exec", "-T", "garage", "/garage", "bucket", "list").stdout
+        proc = compose("--profile", "ops", "run", "--rm", "--no-deps", "storage-provision", "--tenant", tenant, "--operator",
+                       f"smoke-{self.run_id}", check=False, timeout=600)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("storage-provision: refused (LAYOUT_NOT_DEDICATED)", proc.stdout + proc.stderr)
+        self.assertIn(tenant, proc.stdout + proc.stderr)
+        after = compose("exec", "-T", "garage", "/garage", "bucket", "list").stdout
+        self.assertEqual(set(re.findall(r"\bautoreliance-[a-z0-9-]+\b", after)), set(re.findall(r"\bautoreliance-[a-z0-9-]+\b", before)))
+        for secret in (self.env["GARAGE_ADMIN_TOKEN"], self.env["PG_LEGACY_INTEGRATION_PASSWORD"], self.env["VAULT_DEV_ROOT_TOKEN"]):
+            self.assertNotIn(secret, proc.stdout + proc.stderr)
     def test_12_init_jobs_are_idempotent(self):
         from botocore.exceptions import ClientError
 
