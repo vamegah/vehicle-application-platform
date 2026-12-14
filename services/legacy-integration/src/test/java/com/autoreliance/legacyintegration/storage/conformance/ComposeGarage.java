@@ -23,7 +23,8 @@ import org.testcontainers.utility.MountableFile;
  * compose {@code garage-bootstrap} service on a shared network. The result is exactly what compose has: the buckets autoreliance-raw-dev and
  * autoreliance-text-dev, the legacy-integration key (read and write on both), and the data-readiness key (read on the text bucket only).
  * Everything else a test needs (a dedicated bucket pair, extra keys, over-broad negative fixtures) is created with the Garage CLI in this
- * throwaway container. Every secret is generated at run time.
+ * throwaway container. Every secret is generated at run time. Task 7.12c: the admin API (3903) is exposed to the test, so storage-provision
+ * can provision a dedicated pair here as it does in compose.
  */
 public final class ComposeGarage implements AutoCloseable {
     static final Path REPO = Path.of("").toAbsolutePath().getParent().getParent();
@@ -32,6 +33,7 @@ public final class ComposeGarage implements AutoCloseable {
     private final GenericContainer<?> garage;
     public final StorageCredentials legacyIntegration;
     public final StorageCredentials dataReadiness;
+    private final String adminToken;
     static String hex(int bytes) {
         byte[] b = new byte[bytes];
         RANDOM.nextBytes(b);
@@ -41,7 +43,7 @@ public final class ComposeGarage implements AutoCloseable {
         return new ComposeGarage();
     }
     private ComposeGarage() throws Exception {
-        String adminToken = hex(32);
+        adminToken = hex(32);
         legacyIntegration = new StorageCredentials("GK" + hex(12), hex(32));
         dataReadiness = new StorageCredentials("GK" + hex(12), hex(32));
         String image = GarageTestStore.composeImage("garage");
@@ -50,7 +52,7 @@ public final class ComposeGarage implements AutoCloseable {
                 .withCommand("/garage", "server", "--single-node")
                 .withEnv("GARAGE_RPC_SECRET", hex(32)).withEnv("GARAGE_ADMIN_TOKEN", adminToken)
                 .withCopyFileToContainer(MountableFile.forHostPath(REPO.resolve("platform/garage/garage.toml")), "/etc/garage.toml")
-                .withExposedPorts(3900).waitingFor(Wait.forListeningPort());
+                .withExposedPorts(3900, 3903).waitingFor(Wait.forListeningPorts(3900));
         garage.start();
         String bootstrapImage = GarageTestStore.composeImage("garage-bootstrap");
         assertThat(bootstrapImage).contains("@sha256:");
@@ -71,6 +73,13 @@ public final class ComposeGarage implements AutoCloseable {
     }
     public StorageSettings settings() {
         return new StorageSettings(URI.create("http://" + garage.getHost() + ":" + garage.getMappedPort(3900)), "garage", true);
+    }
+    /** The admin API v2 base URL and its bearer token (task 7.12c). */
+    public URI adminUrl() {
+        return URI.create("http://" + garage.getHost() + ":" + garage.getMappedPort(3903));
+    }
+    public String adminToken() {
+        return adminToken;
     }
     /** A new key with no grant. */
     public StorageCredentials createKey(String name) throws Exception {
