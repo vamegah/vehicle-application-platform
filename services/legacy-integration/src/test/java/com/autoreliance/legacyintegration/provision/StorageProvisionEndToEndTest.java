@@ -1,4 +1,5 @@
 package com.autoreliance.legacyintegration.provision;
+import com.autoreliance.legacyintegration.storage.LayoutCacheRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
@@ -221,7 +222,7 @@ class StorageProvisionEndToEndTest {
     }
     static void putSharedObject(UUID tenant) throws Exception {
         LayoutResolver layouts = new LayoutResolver(ENV, List.of(tenant), t -> null, Clock.systemUTC());
-        try (S3StorageProvider writer = new S3StorageProvider(garage.settings(), layouts, t -> shared)) {
+        try (S3StorageProvider writer = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, garage.settings(), layouts, t -> shared)) {
             String content = "FICTIONAL shared object of " + tenant;
             String sha = sha(content);
             ObjectLocation l = writer.locate(tenant, BucketRole.RAW, ObjectKeys.raw(tenant, UUID.randomUUID(), sha));
@@ -295,7 +296,7 @@ class StorageProvisionEndToEndTest {
         StorageInitializer.LayoutAudit audit = new OutboxLayoutAudit(contextDs, Clock.systemUTC());
         VaultStorageSecrets secrets = new VaultStorageSecrets(rootVault());
         // Rollout, before: an adapter that initialized before the exception tenant was onboarded refuses it, with no store request.
-        S3StorageProvider before = StorageInitializer.initialize(ENV, List.of(A, B), secrets, new JdbcStoredMetadata(contextDs), audit,
+        S3StorageProvider before = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(A, B), secrets, new JdbcStoredMetadata(contextDs), audit,
                 Clock.systemUTC()).provider();
         assertThatThrownBy(() -> before.locate(C, BucketRole.RAW, ObjectKeys.raw(C, UUID.randomUUID(), "ab".repeat(32))))
                 .isInstanceOf(StorageException.Refused.class).hasMessageContaining("LAYOUT_UNKNOWN_TENANT");
@@ -328,7 +329,7 @@ class StorageProvisionEndToEndTest {
         // Rollout, after: a re-initialized adapter serves the dedicated buckets with the credentials from Vault; the running one still
         // refuses the tenant.
         Thread.sleep(2000); // grant propagation
-        try (S3StorageProvider after = StorageInitializer.initialize(ENV, List.of(A, B, C), secrets, new JdbcStoredMetadata(contextDs), audit,
+        try (S3StorageProvider after = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(A, B, C), secrets, new JdbcStoredMetadata(contextDs), audit,
                 Clock.systemUTC()).provider()) {
             for (BucketRole role : BucketRole.values()) {
                 String content = "FICTIONAL dedicated " + role + " " + UUID.randomUUID();
@@ -343,7 +344,7 @@ class StorageProvisionEndToEndTest {
                 LayoutResolver dedicated = new LayoutResolver(ENV, List.of(C), t -> new LayoutResolver.Entry(Map.of("storage.layout", "dedicated",
                         "storage.layout.reason", "physical-isolation", "storage.layout.approval-ref", APPROVAL, "storage.layout.approved-at",
                         "2026-12-14"), 1), Clock.systemUTC());
-                try (S3StorageProvider reader = new S3StorageProvider(garage.settings(), dedicated, t -> dr)) {
+                try (S3StorageProvider reader = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, garage.settings(), dedicated, t -> dr)) {
                     if (role == BucketRole.TEXT) {
                         reader.get(C, role, l, dir.resolve("read-" + role), sha);
                     } else {
@@ -362,7 +363,7 @@ class StorageProvisionEndToEndTest {
     }
     @Test
     void aDedicatedEntryWrittenByHandForATenantWithSharedObjectsIsRefusedAtInitialization() throws Exception {
-        StorageInitializer.Initialized init = StorageInitializer.initialize(ENV, List.of(A, E), new VaultStorageSecrets(rootVault()),
+        StorageInitializer.Initialized init = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(A, E), new VaultStorageSecrets(rootVault()),
                 new JdbcStoredMetadata(contextDs), new OutboxLayoutAudit(contextDs, Clock.systemUTC()), Clock.systemUTC());
         try (S3StorageProvider provider = init.provider()) {
             assertThatThrownBy(() -> provider.locate(E, BucketRole.RAW, ObjectKeys.raw(E, UUID.randomUUID(), "ab".repeat(32))))

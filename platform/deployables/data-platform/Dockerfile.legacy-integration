@@ -5,7 +5,11 @@ FROM eclipse-temurin:21.0.13_9-jre-noble@sha256:b4f9d2a0bc273417cf5219b7b832bbf0
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY services/legacy-integration/target/legacy-integration-0.1.0.jar /app/app.jar
+# Task 7.17: the layout cache registry; the storage adapter refuses to build for a process that is not on it.
+COPY platform/layout-cache-registry.yaml /app/layout-cache-registry.yaml
+ENV AUTORELIANCE_LAYOUT_CACHE_REGISTRY=/app/layout-cache-registry.yaml
 USER 10001
-EXPOSE 8080
+# 8081: the internal admin-cache management port (GET /admin/v1/layout-cache/{tenantId}, task 7.17); never published.
+EXPOSE 8080 8081
 # Task 7.5c: the heap is 60 % of the 1 GiB container limit, leaving room for PDFBox off-heap buffers and the temp-file stream cache.
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]

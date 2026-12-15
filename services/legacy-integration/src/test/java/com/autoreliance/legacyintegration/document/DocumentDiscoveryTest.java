@@ -1,4 +1,5 @@
 package com.autoreliance.legacyintegration.document;
+import com.autoreliance.legacyintegration.storage.LayoutCacheRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import com.autoreliance.events.EventIds;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
@@ -101,7 +102,7 @@ class DocumentDiscoveryTest {
                         "physical-isolation", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-20", "storage.layout.approved-at", "2026-12-01"), 1) : null;
             }
         };
-        return StorageInitializer.initialize(ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
+        return StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
     }
     /** Counts puts and fails them on request; everything else goes to the real adapter. */
     static final class Recording implements StorageProvider {

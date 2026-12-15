@@ -5,6 +5,8 @@ import com.autoreliance.legacyintegration.connector.ConnectorRuntimeConfig;
 import com.autoreliance.legacyintegration.storage.AwsKmsKeyVerifier;
 import com.autoreliance.legacyintegration.storage.EncryptionSettings;
 import com.autoreliance.legacyintegration.storage.KmsKeyVerifier;
+import com.autoreliance.legacyintegration.storage.LayoutCacheRegistry;
+import com.autoreliance.legacyintegration.storage.LayoutResolver;
 import com.autoreliance.legacyintegration.storage.StorageInitializer;
 import com.autoreliance.legacyintegration.storage.StorageProvider;
 import com.autoreliance.legacyintegration.storage.StorageSecrets;
@@ -32,13 +34,16 @@ import org.springframework.core.env.Profiles;
  * The encryption settings (task 7.10) are {@code storage.encryption.mode}, {@code storage.encryption.key-strategy}, and for the KMS key
  * check {@code storage.encryption.kms.endpoint}, {@code .region}, and {@code .timeout} (default PT5S); under the {@code prod} profile the
  * encryption guard refuses to start unless every tenant has a verified, enabled SSE-KMS key. The key check is AWS KMS with the default
- * credential chain unless a {@link KmsKeyVerifier} bean is present (tests).
+ * credential chain unless a {@link KmsKeyVerifier} bean is present (tests). Task 7.17: the initialization is a bean of its own, so the
+ * layouts it loaded (with their Vault version and load time) are a {@link LayoutResolver} bean beside the provider, read by the layout
+ * cache endpoint and, in-process, by the aggregate read-back. The adapter is built for the registered process
+ * {@code legacy-integration/storage-adapter}.
  */
 @Configuration(proxyBeanMethods = false)
 public class StorageConfig {
     @Bean
     @ConditionalOnProperty(name = "autoreliance.env")
-    public StorageProvider storageProvider(ObjectProvider<StorageSecrets> secrets, ObjectProvider<KmsKeyVerifier> verifier,
+    public StorageInitializer.Initialized storageInitialization(ObjectProvider<StorageSecrets> secrets, ObjectProvider<KmsKeyVerifier> verifier,
             @Qualifier(LegacyIntegrationPersistence.DATA_SOURCE) DataSource dataSource, Environment env) {
         StorageSecrets source = secrets.getIfAvailable(() -> {
             try {
@@ -52,8 +57,19 @@ public class StorageConfig {
         EncryptionSettings encryption = encryption(env);
         StorageInitializer.Encryption guard = new StorageInitializer.Encryption(env.acceptsProfiles(Profiles.of("prod")), encryption,
                 () -> verifier.getIfAvailable(() -> AwsKmsKeyVerifier.withDefaultCredentials(encryption)));
-        return StorageInitializer.initialize(env.getRequiredProperty("autoreliance.env"), tenants, source, new JdbcStoredMetadata(dataSource),
-                new OutboxLayoutAudit(dataSource, clock), clock, guard).provider();
+        return StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, env.getRequiredProperty("autoreliance.env"), tenants, source,
+                new JdbcStoredMetadata(dataSource), new OutboxLayoutAudit(dataSource, clock), clock, guard);
+    }
+    @Bean
+    @ConditionalOnProperty(name = "autoreliance.env")
+    public StorageProvider storageProvider(StorageInitializer.Initialized initialization) {
+        return initialization.provider();
+    }
+    /** The layouts loaded at initialization: the layout cache of this process (task 7.17). */
+    @Bean
+    @ConditionalOnProperty(name = "autoreliance.env")
+    public LayoutResolver storageLayouts(StorageInitializer.Initialized initialization) {
+        return initialization.layouts();
     }
     /** The {@code storage.encryption.*} settings; absent mode and strategy mean {@code none}, and a mismatched pair fails in every profile. */
     static EncryptionSettings encryption(Environment env) {

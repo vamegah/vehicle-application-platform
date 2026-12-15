@@ -1,4 +1,5 @@
 package com.autoreliance.legacyintegration.provision;
+import com.autoreliance.legacyintegration.storage.LayoutCacheRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.autoreliance.legacyintegration.storage.BucketRole;
@@ -60,7 +61,7 @@ class GarageStorageAdminTest {
         LayoutResolver layouts = new LayoutResolver(ENV, List.of(T), t -> new LayoutResolver.Entry(Map.of("storage.layout", "dedicated",
                 "storage.layout.reason", "physical-isolation", "storage.layout.approval-ref", "DEC-2026-12-13-fictional",
                 "storage.layout.approved-at", "2026-12-13"), 1), Clock.systemUTC());
-        return new S3StorageProvider(garage.settings(), layouts, t -> credential);
+        return new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, garage.settings(), layouts, t -> credential);
     }
     @Test
     void bucketsKeysAndGrantsAreCreatedOnceAndAreExactlyTheDesignedOnes() throws Exception {
@@ -133,7 +134,7 @@ class GarageStorageAdminTest {
         StorageSettings settings = garage.settings();
         assertThat(StorageInitializer.hasSharedObject(ENV, settings, tenant, shared)).isFalse();
         LayoutResolver layouts = new LayoutResolver(ENV, List.of(tenant), t -> null, Clock.systemUTC());
-        try (S3StorageProvider writer = new S3StorageProvider(settings, layouts, t -> shared)) {
+        try (S3StorageProvider writer = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, settings, layouts, t -> shared)) {
             String content = "FICTIONAL shared " + tenant;
             String sha = sha(content);
             ObjectLocation l = writer.locate(tenant, BucketRole.TEXT, ObjectKeys.text(tenant, UUID.randomUUID(), sha));

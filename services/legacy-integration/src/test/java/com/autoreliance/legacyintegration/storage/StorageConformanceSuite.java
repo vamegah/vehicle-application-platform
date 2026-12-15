@@ -113,7 +113,7 @@ abstract class StorageConformanceSuite {
                         "physical-isolation", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-50", "storage.layout.approved-at", "2026-12-01"), 1) : null;
             }
         };
-        adapter = StorageInitializer.initialize(env(), tenants.stream().distinct().toList(), secrets, (t, r, x) -> false, (l, c, m) -> { },
+        adapter = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, env(), tenants.stream().distinct().toList(), secrets, (t, r, x) -> false, (l, c, m) -> { },
                 Clock.systemUTC(), List.of(recorder)).provider();
         provisioned = true;
     }

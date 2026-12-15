@@ -187,7 +187,7 @@ class StorageInitializerTest {
                 paths.add(context.httpRequest().encodedPath() + "?" + context.httpRequest().rawQueryParameters());
             }
         };
-        return StorageInitializer.initialize(ENV, TENANTS, secrets, new JdbcStoredMetadata(contextDs), new OutboxLayoutAudit(contextDs, Clock.systemUTC()),
+        return StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, TENANTS, secrets, new JdbcStoredMetadata(contextDs), new OutboxLayoutAudit(contextDs, Clock.systemUTC()),
                 Clock.systemUTC(), List.of(recorder));
     }
     void roundTrip(StorageProvider provider, UUID tenant, String expectedBucket) throws Exception {
@@ -205,7 +205,7 @@ class StorageInitializerTest {
         // Stored objects under the shared layout, made while every tenant was shared: an object (OBJECT_IN_SHARED), and separately only a
         // committed metadata row with no object (ROWS_ONLY). EMPTY has a row in its own dedicated bucket only, which is the new layout.
         LayoutResolver allShared = new LayoutResolver(ENV, TENANTS, t -> null, Clock.systemUTC());
-        try (S3StorageProvider before = new S3StorageProvider(garage.settings(), allShared, t -> wide)) {
+        try (S3StorageProvider before = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, garage.settings(), allShared, t -> wide)) {
             String content = "FICTIONAL pdf stored before the layout change";
             ObjectLocation old = before.locate(OBJECT_IN_SHARED, BucketRole.RAW, ObjectKeys.raw(OBJECT_IN_SHARED, UUID.randomUUID(), sha(content)));
             before.put(OBJECT_IN_SHARED, BucketRole.RAW, old, Files.writeString(dir.resolve("old.pdf"), content), sha(content));
@@ -259,7 +259,7 @@ class StorageInitializerTest {
         FakeSecrets secrets = new FakeSecrets();
         secrets.credentials.put(LATER, wide);
         secrets.layouts.put(LATER, dedicated(1));
-        StorageInitializer.Initialized init = StorageInitializer.initialize(ENV, List.of(LATER), secrets, new JdbcStoredMetadata(contextDs),
+        StorageInitializer.Initialized init = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(LATER), secrets, new JdbcStoredMetadata(contextDs),
                 new OutboxLayoutAudit(contextDs, Clock.systemUTC()), Clock.systemUTC());
         try (S3StorageProvider provider = init.provider()) {
             assertThat(init.layouts().refused()).isEmpty();
@@ -272,7 +272,7 @@ class StorageInitializerTest {
         FakeSecrets secrets = new FakeSecrets();
         UUID tenant = UUID.randomUUID();
         secrets.credentials.put(tenant, wide);
-        StorageInitializer.Initialized init = StorageInitializer.initialize(ENV, List.of(tenant), secrets, new JdbcStoredMetadata(contextDs),
+        StorageInitializer.Initialized init = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(tenant), secrets, new JdbcStoredMetadata(contextDs),
                 new OutboxLayoutAudit(contextDs, Clock.systemUTC()), Clock.systemUTC());
         assertThat(List.of(secrets.settingsReads.get(), secrets.layoutReads.get(), secrets.credentialReads.get())).containsExactly(1, 1, 1);
         int before = secrets.total();
@@ -286,7 +286,7 @@ class StorageInitializerTest {
         }
         assertThat(secrets.total()).as("Vault reads across 25 rounds of requests").isEqualTo(before);
         // Re-initialization (restart or rollout) reads the new entry; the tenant has no stored objects left, so it is served dedicated.
-        StorageInitializer.Initialized again = StorageInitializer.initialize(ENV, List.of(tenant), secrets, new JdbcStoredMetadata(contextDs),
+        StorageInitializer.Initialized again = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(tenant), secrets, new JdbcStoredMetadata(contextDs),
                 new OutboxLayoutAudit(contextDs, Clock.systemUTC()), Clock.systemUTC());
         try (S3StorageProvider provider = again.provider()) {
             assertThat(again.layouts().layout(tenant).bucket(BucketRole.RAW)).isEqualTo(dedicatedBucket(BucketRole.RAW, tenant));
@@ -297,7 +297,7 @@ class StorageInitializerTest {
     void anInvalidDedicatedEntryOrMissingSettingsFailInitialization() {
         FakeSecrets secrets = new FakeSecrets();
         secrets.layouts.put(LATER, new LayoutResolver.Entry(Map.of("storage.layout", "dedicated"), 1));
-        assertThatThrownBy(() -> StorageInitializer.initialize(ENV, List.of(LATER), secrets, (t, r, x) -> false, (l, c, m) -> { },
+        assertThatThrownBy(() -> StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(LATER), secrets, (t, r, x) -> false, (l, c, m) -> { },
                 Clock.systemUTC())).isInstanceOf(IllegalStateException.class).hasMessageContaining("storage.layout.reason");
         StorageSecrets none = new FakeSecrets() {
             @Override
@@ -305,7 +305,7 @@ class StorageInitializerTest {
                 return null;
             }
         };
-        assertThatThrownBy(() -> StorageInitializer.initialize(ENV, List.of(LATER), none, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()))
+        assertThatThrownBy(() -> StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(LATER), none, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()))
                 .isInstanceOf(IllegalStateException.class);
     }
     @Test
@@ -313,7 +313,7 @@ class StorageInitializerTest {
         // Runs in any order with the others (one shared tenant, so it never refuses or audits); it initializes and serves once itself,
         // then scans everything logged so far, including the refusals of the other tests when they ran first.
         FakeSecrets secrets = secrets();
-        try (S3StorageProvider provider = StorageInitializer.initialize(ENV, List.of(SHARED), secrets, new JdbcStoredMetadata(contextDs),
+        try (S3StorageProvider provider = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, List.of(SHARED), secrets, new JdbcStoredMetadata(contextDs),
                 new OutboxLayoutAudit(contextDs, Clock.systemUTC()), Clock.systemUTC()).provider()) {
             roundTrip(provider, SHARED, "autoreliance-raw-ci");
         }

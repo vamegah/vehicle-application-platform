@@ -31,7 +31,10 @@ import tools.jackson.databind.node.ObjectNode;
  *       tenant in the path {@code /admin/v<N>/<resource>/{tenantId}}; {@code X-Tenant-Id} must be absent (403).</li>
  * </ul>
  * Errors are {@code application/problem+json} (RFC 9457). Every rejection goes to the {@link Rejection.Listener}, which
- * the context wires to its audit outbox. The principal is bound to {@link PrincipalContext} for the request.
+ * the context wires to its audit outbox. The principal is bound to {@link PrincipalContext} for the request. On an
+ * {@code /admin/*} route (task 7.17, as the Python middleware does since task 6.15) the problem also carries {@code instance} (the
+ * request path) and {@code traceId} (from {@code traceparent}, or new), which the admin contract requires, and the audit write is part
+ * of the answer: when the listener fails, the call is answered 503 and never with the rejection alone.
  */
 public final class PrincipalFilter implements Filter {
 
@@ -39,6 +42,7 @@ public final class PrincipalFilter implements Filter {
     /** The base of the platform problem type URIs (the api library's ProblemType.BASE). */
     static final String PROBLEM_BASE = "https://errors.autoreliance.example/";
     private static final Pattern ADMIN = Pattern.compile("^/admin/v[0-9]+/[a-z][a-z0-9-]*/([^/]+)(?:/.*)?$");
+    private static final Pattern TRACEPARENT = Pattern.compile("^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$");
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private final PrincipalVerifier verifier;
@@ -73,19 +77,19 @@ public final class PrincipalFilter implements Filter {
             String reason = auth.size() > 1 ? "more than one Authorization header"
                     : claimed != null ? "a bare X-Tenant-Id without a verified Internal_Principal is rejected"
                     : "no Internal_Principal";
-            reject(response, 401, new Rejection(Rejection.Kind.UNAUTHENTICATED, reason, null, null, claimed, path));
+            reject(request, response, 401, new Rejection(Rejection.Kind.UNAUTHENTICATED, reason, null, null, claimed, path));
             return;
         }
         RequestPrincipal principal;
         try {
             principal = verifier.verify(auth.get(0).substring("Bearer ".length()).strip(), audience);
         } catch (PrincipalVerificationException e) {
-            reject(response, 401, new Rejection(Rejection.Kind.UNAUTHENTICATED, e.getMessage(), null, null, claimed, path));
+            reject(request, response, 401, new Rejection(Rejection.Kind.UNAUTHENTICATED, e.getMessage(), null, null, claimed, path));
             return;
         }
         Rejection denied = path.startsWith("/admin/") ? checkAdmin(principal, path, tenantHeaders) : checkTenant(principal, path, tenantHeaders);
         if (denied != null) {
-            reject(response, 403, denied);
+            reject(request, response, 403, denied);
             return;
         }
         try (PrincipalContext.Scope ignored = PrincipalContext.bind(principal)) {
@@ -126,21 +130,44 @@ public final class PrincipalFilter implements Filter {
         return null;
     }
 
-    private void reject(HttpServletResponse response, int status, Rejection rejection) throws IOException {
-        listener.rejected(rejection);
+    private void reject(HttpServletRequest request, HttpServletResponse response, int status, Rejection rejection) throws IOException {
+        boolean admin = rejection.route().startsWith("/admin/");
+        try {
+            listener.rejected(rejection);
+        } catch (RuntimeException e) {
+            if (!admin) {
+                throw e;
+            }
+            status = 503; // on an /admin/ route the audit write is part of the answer
+        }
         // The Problem schema of contracts/openapi/common/components.yaml: a platform type URI and a correlationId are required (task 7.6,
         // as the Python middleware does since task 6.11).
         ObjectNode body = MAPPER.createObjectNode();
-        body.put("type", PROBLEM_BASE + (status == 401 ? "unauthorized" : "forbidden"));
-        body.put("title", status == 401 ? "Unauthorized" : "Forbidden");
+        body.put("type", PROBLEM_BASE + (status == 401 ? "unauthorized" : status == 403 ? "forbidden" : "service-unavailable"));
+        body.put("title", status == 401 ? "Unauthorized" : status == 403 ? "Forbidden" : "Service Unavailable");
         body.put("status", status);
-        body.put("detail", rejection.reason());
+        body.put("detail", status == 503 ? "the audit record could not be written" : rejection.reason());
         body.put("correlationId", UUID.randomUUID().toString());
+        if (admin) {
+            body.put("instance", rejection.route());
+            body.put("traceId", traceId(request));
+        }
         response.setStatus(status);
         if (status == 401) {
             response.setHeader("WWW-Authenticate", "Bearer");
         }
         response.setContentType("application/problem+json");
         response.getOutputStream().write(MAPPER.writeValueAsString(body).getBytes(StandardCharsets.UTF_8));
+    }
+    /** The W3C trace ID of the request's {@code traceparent}, or a new one when it has none or an invalid one. */
+    public static String traceId(HttpServletRequest request) {
+        String header = request.getHeader("traceparent");
+        if (header != null) {
+            Matcher m = TRACEPARENT.matcher(header.strip());
+            if (m.matches() && !m.group(1).equals("0".repeat(32))) {
+                return m.group(1);
+            }
+        }
+        return UUID.randomUUID().toString().replace("-", "");
     }
 }

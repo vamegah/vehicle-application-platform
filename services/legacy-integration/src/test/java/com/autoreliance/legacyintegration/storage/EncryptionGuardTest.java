@@ -263,14 +263,14 @@ class EncryptionGuardTest {
                 return null;
             }
         };
-        assertThatThrownBy(() -> StorageInitializer.initialize("dev", TENANTS, counting, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC(),
+        assertThatThrownBy(() -> StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, "dev", TENANTS, counting, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC(),
                 refused)).isInstanceOf(EncryptionGuard.Refused.class);
         assertThat(settingsReads).as("nothing else is read once the guard refuses").hasValue(0);
     }
     @Test
     void initializationUnderProdWithVerifiedKeysServesEveryTenant() {
         StorageInitializer.Encryption encryption = new StorageInitializer.Encryption(true, prodSettings(), verifier(prodSettings()));
-        StorageInitializer.Initialized init = StorageInitializer.initialize("dev", TENANTS, secrets, (t, r, x) -> false, (l, c, m) -> { },
+        StorageInitializer.Initialized init = StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, "dev", TENANTS, secrets, (t, r, x) -> false, (l, c, m) -> { },
                 Clock.systemUTC(), encryption);
         try (S3StorageProvider provider = init.provider()) {
             assertThat(init.keys().keyFor(A)).isEqualTo(keyA);

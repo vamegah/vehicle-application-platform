@@ -153,6 +153,43 @@ class PrincipalFilterTest {
     }
 
     @Test
+    void anAdminRejectionCarriesTheInstanceAndTheTraceId() throws Exception {
+        // Task 7.17: the admin contract requires detail, instance, and traceId on every problem.
+        String path = "/admin/v1/layout-cache/" + TENANT_A;
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", path);
+        req.addHeader("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, new MockFilterChain());
+        JsonNode body = Tokens.MAPPER.readTree(res.getContentAsByteArray());
+        assertThat(res.getStatus()).isEqualTo(401);
+        assertThat(body.get("instance").asString()).isEqualTo(path);
+        assertThat(body.get("traceId").asString()).isEqualTo("0af7651916cd43dd8448eb211c80319c");
+        Result forbidden = call(path, tokens.tenantToken(TENANT_A, AUD));
+        problem(forbidden, 403);
+        assertThat(forbidden.problem().get("traceId").asString()).matches("[0-9a-f]{32}");
+        // A tenant route keeps the body it had.
+        Result tenant = call("/api/v1/release-assurance/verdicts", null);
+        assertThat(tenant.problem().has("instance")).isFalse();
+        assertThat(tenant.problem().has("traceId")).isFalse();
+    }
+
+    @Test
+    void anAdminCallWhoseRejectionCannotBeAuditedIs503AndATenantRouteFailure() throws Exception {
+        PrincipalFilter failing = new PrincipalFilter(tokens.verifier(), AUD, Set.of(HEALTH), r -> {
+            throw new IllegalStateException("the outbox is down (fictional)");
+        });
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        failing.doFilter(new MockHttpServletRequest("GET", "/admin/v1/layout-cache/" + TENANT_A), res, new MockFilterChain());
+        assertThat(res.getStatus()).isEqualTo(503);
+        JsonNode body = Tokens.MAPPER.readTree(res.getContentAsByteArray());
+        assertThat(body.get("type").asString()).isEqualTo("https://errors.autoreliance.example/service-unavailable");
+        assertThat(body.get("detail").asString()).isEqualTo("the audit record could not be written");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> failing.doFilter(new MockHttpServletRequest("GET",
+                "/api/v1/release-assurance/verdicts"), new MockHttpServletResponse(), new MockFilterChain()))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void aTenantPrincipalCannotCallAnAdminRoute() throws Exception {
         problem(call("/admin/v1/layout/" + TENANT_A, tokens.tenantToken(TENANT_A, AUD)), 403);
         assertThat(rejections).singleElement().satisfies(x -> assertThat(x.kind()).isEqualTo(Rejection.Kind.NOT_OPERATOR));

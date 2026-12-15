@@ -2,10 +2,12 @@ package com.autoreliance.legacyintegration.web;
 import com.autoreliance.api.CursorCodec;
 import com.autoreliance.api.CursorKeys;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
+import com.autoreliance.legacyintegration.admincache.AdminCacheAudit;
 import com.autoreliance.legacyintegration.connector.ConnectorRuntimeConfig;
 import com.autoreliance.tenancy.PrincipalFilter;
 import com.autoreliance.tenancy.PrincipalVerifier;
 import com.autoreliance.tenancy.PublicKeySource;
+import com.autoreliance.tenancy.Rejection;
 import com.autoreliance.tenancy.VaultTransitPublicKeys;
 import java.io.IOException;
 import java.security.SecureRandom;
@@ -29,6 +31,8 @@ import org.springframework.vault.core.VaultTemplate;
  * {@code internal-principal}, and cursors are signed with the keys at {@code kv/platform/api/cursor-signing}; both are read through the
  * legacy-integration token ({@code VAULT_ADDR}, {@code AUTORELIANCE_VAULT_AUTH_FILE}) and cached. Without Vault there are no keys, so
  * every tenant route answers 401 (fail closed). Tests supply a {@link PublicKeySource} bean instead, and use the ephemeral cursor key.
+ * Task 7.17: a rejection on an {@code /admin/} route (the layout cache endpoint) is the operator audit event of {@link AdminCacheAudit},
+ * whose failure the principal filter answers 503; every other rejection goes to {@link RejectionAudit}.
  */
 @Configuration(proxyBeanMethods = false)
 public class ApiConfig {
@@ -63,8 +67,16 @@ public class ApiConfig {
         return new CursorCodec(Map.of("ephemeral", key), "ephemeral", CursorCodec.DEFAULT_TTL, Clock.systemUTC());
     }
     @Bean
-    public FilterRegistrationBean<PrincipalFilter> principalFilter(PrincipalVerifier verifier, RejectionAudit audit) {
-        FilterRegistrationBean<PrincipalFilter> registration = new FilterRegistrationBean<>(new PrincipalFilter(verifier, AUDIENCE, Set.of(HEALTH_PATH), audit));
+    public FilterRegistrationBean<PrincipalFilter> principalFilter(PrincipalVerifier verifier, RejectionAudit audit, AdminCacheAudit adminAudit) {
+        Rejection.Listener listener = r -> {
+            if (r.route().startsWith("/admin/")) {
+                adminAudit.rejected(r);
+            } else {
+                audit.rejected(r);
+            }
+        };
+        FilterRegistrationBean<PrincipalFilter> registration = new FilterRegistrationBean<>(new PrincipalFilter(verifier, AUDIENCE, Set.of(HEALTH_PATH),
+                listener));
         registration.addUrlPatterns("/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
         return registration;

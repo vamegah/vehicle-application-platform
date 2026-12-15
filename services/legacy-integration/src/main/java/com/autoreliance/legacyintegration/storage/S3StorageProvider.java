@@ -56,7 +56,8 @@ import software.amazon.awssdk.services.s3.model.S3Object;
  * corrupted upload; the SHA-256 is stored as {@code x-amz-meta-sha256}) and on get (the download is hashed and must match the stored
  * metadata and the expected value). ETags are not compared: under SSE-KMS they are not the MD5 of the object. It deletes with single-object
  * DeleteObject only and sends no ACL, policy, versioning, or tagging call. Every operation is checked against the tenant's cached layout
- * before the credential is resolved or a request is sent, and the adapter logs nothing. Under SSE-KMS (task 7.10) every put sends
+ * before the credential is resolved or a request is sent, and the adapter logs nothing. Every constructor takes the process id of the
+ * layout cache registry and refuses to build for a process that is not on it (task 7.17). Under SSE-KMS (task 7.10) every put sends
  * {@code x-amz-server-side-encryption: aws:kms} with the tenant's key id, resolved before any request; the response must confirm
  * {@code aws:kms} and that key, otherwise the object is deleted and the put fails.
  */
@@ -68,22 +69,27 @@ public final class S3StorageProvider implements StorageProvider, AutoCloseable {
     private final LayoutResolver layouts;
     private final StorageCredentials.Source credentials;
     private final TenantKeys keys;
+    private final String processId;
     /** The ListObjectsV2 page size; null leaves the store's default (1000). Tests set a small value to exercise pagination. */
     Integer listPageSize;
-    public S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials) {
-        this(settings, layouts, credentials, TenantKeys.NONE, List.of());
+    public S3StorageProvider(String processId, StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials) {
+        this(processId, settings, layouts, credentials, TenantKeys.NONE, List.of());
     }
     /** As the three-argument constructor, with the tenant SSE-KMS keys resolved by the encryption guard (task 7.10). */
-    public S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials, TenantKeys keys) {
-        this(settings, layouts, credentials, keys, List.of());
+    public S3StorageProvider(String processId, StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials,
+            TenantKeys keys) {
+        this(processId, settings, layouts, credentials, keys, List.of());
     }
     /** As the public constructors, with execution interceptors for tests that record or inspect the requests sent. */
-    S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials,
+    S3StorageProvider(String processId, StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials,
             List<ExecutionInterceptor> interceptors) {
-        this(settings, layouts, credentials, TenantKeys.NONE, interceptors);
+        this(processId, settings, layouts, credentials, TenantKeys.NONE, interceptors);
     }
-    S3StorageProvider(StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials, TenantKeys keys,
+    S3StorageProvider(String processId, StorageSettings settings, LayoutResolver layouts, StorageCredentials.Source credentials, TenantKeys keys,
             List<ExecutionInterceptor> interceptors) {
+        // Task 7.17: no process caches the layout unless the aggregate read-back can read its cache.
+        LayoutCacheRegistry.requireRegistered(processId);
+        this.processId = processId;
         this.keys = Objects.requireNonNull(keys);
         this.client = client(settings, interceptors);
         this.layouts = Objects.requireNonNull(layouts);
@@ -242,6 +248,10 @@ public final class S3StorageProvider implements StorageProvider, AutoCloseable {
         ListObjectsV2Request request = ListObjectsV2Request.builder().bucket(layout.bucket(role)).prefix(layout.prefix(role)).maxKeys(1)
                 .overrideConfiguration(creds).build();
         return call(() -> client.listObjectsV2(request)).contents().stream().anyMatch(o -> inPrefix(layout, role, o.key()));
+    }
+    /** The registered process this adapter caches the layout for (task 7.17). */
+    public String processId() {
+        return processId;
     }
     @Override
     public void close() {
