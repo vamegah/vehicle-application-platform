@@ -41,6 +41,7 @@ jobs:
       - name: boto3 client configuration and Garage put/get/head/delete
         run: |
           python -m unittest discover -s scripts/verification/python -v 2>&1 | tee boto3.log
+          test "${PIPESTATUS[0]}" -eq 0
           if grep -qiE "skipped" boto3.log; then echo "a boto3 verification test was skipped (Docker missing?)"; exit 1; fi
 
   java-smoke:
@@ -73,4 +74,5 @@ jobs:
       - name: Maven dependency:tree tests for spring-vault-core 4.1.2 (fixtures must fail)
         run: |
           python -m unittest discover -s scripts/tests -p "test_vault_dependency_tree.py" -v 2>&1 | tee vault.log
+          test "${PIPESTATUS[0]}" -eq 0
           if grep -qiE "skipped" vault.log; then echo "vault tree test skipped"; exit 1; fi
