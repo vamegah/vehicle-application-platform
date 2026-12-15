@@ -147,7 +147,7 @@ class StorageConformanceSeaweedSmokeTest {
     }
     S3StorageProvider adapter() {
         LayoutResolver layouts = new LayoutResolver(ENV, List.of(a, b), t -> null, Clock.systemUTC());
-        return new S3StorageProvider(settings, layouts, t -> keys.get("legacy-integration-" + t));
+        return new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, settings, layouts, t -> keys.get("legacy-integration-" + t));
     }
     record Stored(ObjectLocation location, byte[] bytes, String sha) {
     }

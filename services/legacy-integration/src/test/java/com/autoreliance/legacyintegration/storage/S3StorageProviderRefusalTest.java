@@ -50,7 +50,7 @@ class S3StorageProviderRefusalTest {
                 requests.incrementAndGet();
             }
         };
-        adapter = new S3StorageProvider(new StorageSettings(URI.create("http://127.0.0.1:9"), "garage", true), resolver, t -> {
+        adapter = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, new StorageSettings(URI.create("http://127.0.0.1:9"), "garage", true), resolver, t -> {
             credentialReads.incrementAndGet();
             return new StorageCredentials("FICTIONAL-KEY", "FICTIONAL-SECRET");
         }, List.of(recorder));

@@ -82,7 +82,7 @@ class S3StorageProviderGarageTest {
                 return context.requestBody();
             }
         };
-        adapter = new S3StorageProvider(settings, resolver, t -> credentials, List.of(recorder));
+        adapter = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, settings, resolver, t -> credentials, List.of(recorder));
     }
     @AfterAll
     static void stopGarage() {
@@ -254,7 +254,7 @@ class S3StorageProviderGarageTest {
     @Test
     void anInvalidCredentialIsAccessDeniedAndTheMessageNamesNoCredential() throws Exception {
         StorageCredentials wrong = new StorageCredentials("GKFICTIONAL0000000000000000", "fictional-secret-value-0000000000000000000000");
-        try (S3StorageProvider denied = new S3StorageProvider(settings, resolver, t -> wrong)) {
+        try (S3StorageProvider denied = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, settings, resolver, t -> wrong)) {
             ObjectLocation location = denied.locate(A, BucketRole.RAW, ObjectKeys.raw(A, UUID.randomUUID(), "ab".repeat(32)));
             assertThatThrownBy(() -> denied.head(A, BucketRole.RAW, location)).isInstanceOf(StorageException.AccessDenied.class)
                     .satisfies(e -> assertThat(e.getMessage()).doesNotContain(wrong.accessKeyId(), wrong.secretAccessKey()));
@@ -263,7 +263,7 @@ class S3StorageProviderGarageTest {
     }
     @Test
     void anUnreachableStoreIsUnavailable() {
-        try (S3StorageProvider down = new S3StorageProvider(new StorageSettings(URI.create("http://127.0.0.1:9"), "garage", true), resolver,
+        try (S3StorageProvider down = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, new StorageSettings(URI.create("http://127.0.0.1:9"), "garage", true), resolver,
                 t -> credentials)) {
             ObjectLocation location = down.locate(A, BucketRole.RAW, ObjectKeys.raw(A, UUID.randomUUID(), "ab".repeat(32)));
             assertThatThrownBy(() -> down.head(A, BucketRole.RAW, location)).isInstanceOf(StorageException.Unavailable.class)

@@ -1,4 +1,5 @@
 package com.autoreliance.legacyintegration.extraction;
+import com.autoreliance.legacyintegration.storage.LayoutCacheRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import com.autoreliance.events.EventIds;
 import com.autoreliance.events.EventValidator;
@@ -120,7 +121,7 @@ class ExtractionWorkerTest {
                         "cost-allocation", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-30", "storage.layout.approved-at", "2026-12-01"), 1) : null;
             }
         };
-        return StorageInitializer.initialize(ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
+        return StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
     }
     static ExtractionSettings fast() {
         return ExtractionSettings.DEFAULTS.withPollInterval(Duration.ofMillis(50)).withAttempts(2, Duration.ZERO)

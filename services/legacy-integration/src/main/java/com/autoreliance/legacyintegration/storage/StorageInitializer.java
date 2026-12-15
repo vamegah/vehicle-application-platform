@@ -49,20 +49,21 @@ public final class StorageInitializer {
     }
     private StorageInitializer() {
     }
-    public static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
-            Clock clock) {
-        return initialize(env, tenants, secrets, metadata, audit, clock, Encryption.NONE, List.of());
+    public static Initialized initialize(String processId, String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata,
+            LayoutAudit audit, Clock clock) {
+        return initialize(processId, env, tenants, secrets, metadata, audit, clock, Encryption.NONE, List.of());
     }
-    public static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
-            Clock clock, Encryption encryption) {
-        return initialize(env, tenants, secrets, metadata, audit, clock, encryption, List.of());
+    public static Initialized initialize(String processId, String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata,
+            LayoutAudit audit, Clock clock, Encryption encryption) {
+        return initialize(processId, env, tenants, secrets, metadata, audit, clock, encryption, List.of());
     }
-    static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
-            Clock clock, List<ExecutionInterceptor> interceptors) {
-        return initialize(env, tenants, secrets, metadata, audit, clock, Encryption.NONE, interceptors);
+    static Initialized initialize(String processId, String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata,
+            LayoutAudit audit, Clock clock, List<ExecutionInterceptor> interceptors) {
+        return initialize(processId, env, tenants, secrets, metadata, audit, clock, Encryption.NONE, interceptors);
     }
-    static Initialized initialize(String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata, LayoutAudit audit,
-            Clock clock, Encryption encryption, List<ExecutionInterceptor> interceptors) {
+    static Initialized initialize(String processId, String env, Collection<UUID> tenants, StorageSecrets secrets, StoredMetadata metadata,
+            LayoutAudit audit, Clock clock, Encryption encryption, List<ExecutionInterceptor> interceptors) {
+        LayoutCacheRegistry.requireRegistered(processId);
         TenantKeys keys = EncryptionGuard.check(encryption.prod(), encryption.settings(), tenants, secrets, encryption.verifier());
         StorageSettings settings = secrets.settings();
         if (settings == null) {
@@ -76,7 +77,7 @@ public final class StorageInitializer {
         if (!dedicated.isEmpty()) {
             // The old (shared) location of each dedicated tenant, read with the same adapter code and the tenant's own credential.
             LayoutResolver shared = new LayoutResolver(env, dedicated, t -> null, clock);
-            try (S3StorageProvider old = new S3StorageProvider(settings, shared, credentials, interceptors)) {
+            try (S3StorageProvider old = new S3StorageProvider(processId, settings, shared, credentials, interceptors)) {
                 for (UUID tenant : dedicated) {
                     TenantLayout before = shared.layout(tenant);
                     if (metadata.hasCommittedObjects(tenant, before.bucket(BucketRole.RAW), before.bucket(BucketRole.TEXT))
@@ -95,7 +96,7 @@ public final class StorageInitializer {
                 LOG.info("storage: tenant {} layout {} (layout entry version {})", layout.tenantId(), layout.layout().value, layout.vaultVersion());
             }
         }
-        return new Initialized(new S3StorageProvider(settings, served, credentials, keys, interceptors), served, credentials, keys);
+        return new Initialized(new S3StorageProvider(processId, settings, served, credentials, keys, interceptors), served, credentials, keys);
     }
     /**
      * Whether the tenant has an object under {@code <tenantId>/raw/} or {@code <tenantId>/text/} in the shared buckets, listed with the given
@@ -104,7 +105,7 @@ public final class StorageInitializer {
      */
     public static boolean hasSharedObject(String env, StorageSettings settings, UUID tenant, StorageCredentials credential) {
         LayoutResolver shared = new LayoutResolver(env, List.of(tenant), t -> null, Clock.systemUTC());
-        try (S3StorageProvider old = new S3StorageProvider(settings, shared, t -> credential)) {
+        try (S3StorageProvider old = new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, settings, shared, t -> credential)) {
             return hasObject(old, tenant, BucketRole.RAW) || hasObject(old, tenant, BucketRole.TEXT);
         }
     }

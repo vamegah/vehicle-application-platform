@@ -265,7 +265,7 @@ class StorageTenantGuardPropertyTest {
                 sdkRequests.incrementAndGet();
             }
         };
-        return new S3StorageProvider(new StorageSettings(URI.create("http://127.0.0.1:" + stub.getAddress().getPort()), "eu-central-1", true),
+        return new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, new StorageSettings(URI.create("http://127.0.0.1:" + stub.getAddress().getPort()), "eu-central-1", true),
                 resolver, t -> {
                     credentialReads.incrementAndGet();
                     return new StorageCredentials("FICTIONAL-KEY", "FICTIONAL-SECRET");

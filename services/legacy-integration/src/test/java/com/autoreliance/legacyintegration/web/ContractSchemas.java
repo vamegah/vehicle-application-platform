@@ -29,6 +29,10 @@ final class ContractSchemas {
     static synchronized Schema schema(String name) {
         return SCHEMAS.computeIfAbsent(name, n -> compile(OPENAPI.resolve("legacy-integration.yaml"), "/components/schemas/" + n));
     }
+    /** A schema of components/schemas of admin.yaml, for example LayoutCacheEnvelope or AdminProblem (task 7.17). */
+    static synchronized Schema admin(String name) {
+        return SCHEMAS.computeIfAbsent("admin#" + name, n -> compile(OPENAPI.resolve("admin.yaml"), "/components/schemas/" + name));
+    }
     static synchronized Schema problem() {
         return SCHEMAS.computeIfAbsent("#problem", n -> compile(OPENAPI.resolve("common/components.yaml"), "/components/schemas/Problem"));
     }

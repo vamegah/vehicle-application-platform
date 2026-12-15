@@ -271,6 +271,15 @@ class Services(unittest.TestCase):
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
+    def test_legacy_integration_does_not_publish_the_admin_cache_port_and_its_image_carries_the_registry(self):
+        # Task 7.17: the layout cache endpoint is served on the internal admin-cache port 8081 only; compose never publishes it, and
+        # the image carries the layout cache registry the adapter checks its process against.
+        for name in ("legacy-integration", "storage-provision"):
+            with self.subTest(service=name):
+                self.assertNotRegex(self.svc[name], r":8081\b", "the admin-cache port is internal only")
+        dockerfile = (PLATFORM / "deployables" / "data-platform" / "Dockerfile.legacy-integration").read_text(encoding="utf-8")
+        self.assertIn("COPY platform/layout-cache-registry.yaml /app/layout-cache-registry.yaml", dockerfile)
+        self.assertIn("ENV AUTORELIANCE_LAYOUT_CACHE_REGISTRY=/app/layout-cache-registry.yaml", dockerfile)
     def test_storage_provision_is_an_ops_only_command_of_the_legacy_integration_image_with_its_own_token(self):
         # Task 7.12b: the second entry point of the legacy-integration jar; profile ops only (never in all), its own token on its own
         # volume, which no service mounts.

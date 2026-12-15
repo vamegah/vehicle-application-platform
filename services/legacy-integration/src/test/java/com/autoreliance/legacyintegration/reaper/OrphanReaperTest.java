@@ -1,4 +1,5 @@
 package com.autoreliance.legacyintegration.reaper;
+import com.autoreliance.legacyintegration.storage.LayoutCacheRegistry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.autoreliance.legacyintegration.LegacyIntegrationPersistence;
@@ -96,7 +97,7 @@ class OrphanReaperTest {
                         "retention-profile", "storage.layout.approval-ref", "DEC-2026-12-01-fictional-40", "storage.layout.approved-at", "2026-12-01"), 1) : null;
             }
         };
-        return StorageInitializer.initialize(ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
+        return StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, ENV, tenants, secrets, (t, r, x) -> false, (l, c, m) -> { }, Clock.systemUTC()).provider();
     }
     static Clock at(Duration fromNow) {
         return Clock.fixed(Instant.now().plus(fromNow), ZoneOffset.UTC);

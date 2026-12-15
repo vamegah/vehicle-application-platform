@@ -89,7 +89,7 @@ class S3StorageProviderEncryptionTest {
         server.stop(0);
     }
     S3StorageProvider provider(TenantKeys keys) {
-        return new S3StorageProvider(settings, layouts, t -> {
+        return new S3StorageProvider(LayoutCacheRegistry.LEGACY_INTEGRATION, settings, layouts, t -> {
             credentialReads.incrementAndGet();
             return new StorageCredentials("FICTIONAL-KEY", "FICTIONAL-SECRET");
         }, keys);
