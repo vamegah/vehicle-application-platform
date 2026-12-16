@@ -174,6 +174,9 @@ def s3(key_id: str, secret: str):
 
 def error_code(exc) -> str:
     return exc.response.get("Error", {}).get("Code", "") + "/" + str(exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode"))
+def error_detail(exc) -> str:
+    """The code and the store's message, so a failed assertion shows what the store said."""
+    return f"{error_code(exc)} {exc.response.get('Error', {}).get('Message', '')!r}"
 
 
 @unittest.skipUnless(SMOKE, "set AR_COMPOSE_SMOKE=1 to run the compose smoke test (needs Docker)")
@@ -354,6 +357,13 @@ class ComposeSmoke(unittest.TestCase):
                 self.assertEqual(self.li.get_object(Bucket=bucket, Key=key)["Body"].read(), body)
                 self.assertEqual(self.li.head_object(Bucket=bucket, Key=key)["ContentLength"], len(body))
 
+    def dr_fresh(self):
+        """A data-readiness client with a connection pool of its own. Garage answers a denied PutObject with 403 before it has read the
+        request body and keeps the connection; under load the unread byte is then parsed as the start of the next request on that
+        connection ("Bad request: Unknown method", or a closed connection). A denied write therefore never shares a client with
+        another call (open item, 2026-12-16: reproduced against the pinned image with the container limited to 0.2 CPU)."""
+        return s3(self.env["DATA_READINESS_ACCESS_KEY_ID"], self.env["DATA_READINESS_SECRET_ACCESS_KEY"])
+
     def test_10_data_readiness_reads_text_but_is_denied_writes_and_raw(self):
         from botocore.exceptions import ClientError
 
@@ -361,7 +371,7 @@ class ComposeSmoke(unittest.TestCase):
         raw_key = self.put(RAW, TENANT_A, "raw", b"%PDF-1.7 fictional")
         self.assertEqual(self.dr.get_object(Bucket=TEXT, Key=text_key)["Body"].read(), b"fictional extracted text")
         denied = {
-            "PutObject text": lambda: self.dr.put_object(Bucket=TEXT, Key=f"{TENANT_A}/text/documents/x/{uuid.uuid4().hex}.txt", Body=b"x"),
+            "PutObject text": lambda: self.dr_fresh().put_object(Bucket=TEXT, Key=f"{TENANT_A}/text/documents/x/{uuid.uuid4().hex}.txt", Body=b"x"),
             "GetObject raw": lambda: self.dr.get_object(Bucket=RAW, Key=raw_key),
             "ListObjectsV2 raw": lambda: self.dr.list_objects_v2(Bucket=RAW),
         }
@@ -369,7 +379,7 @@ class ComposeSmoke(unittest.TestCase):
             with self.subTest(operation=name):
                 with self.assertRaises(ClientError) as ctx:
                     call()
-                self.assertTrue(error_code(ctx.exception).endswith("/403"), error_code(ctx.exception))
+                self.assertTrue(error_code(ctx.exception).endswith("/403"), error_detail(ctx.exception))
 
     def test_11_known_dev_limitation_cross_tenant_prefix_read_is_not_denied_by_garage(self):
         # Expected result, recorded so a backend change that fixes it is noticed (ADR-020). On Garage the adapter
@@ -406,7 +416,7 @@ class ComposeSmoke(unittest.TestCase):
         out = compose("exec", "-T", "garage", "/garage", "bucket", "list").stdout
         self.assertEqual(set(re.findall(r"\bautoreliance-[a-z0-9-]+\b", out)), {RAW, TEXT})
         with self.assertRaises(ClientError):
-            self.dr.put_object(Bucket=TEXT, Key=f"{TENANT_A}/text/documents/x/{uuid.uuid4().hex}.txt", Body=b"x")
+            self.dr_fresh().put_object(Bucket=TEXT, Key=f"{TENANT_A}/text/documents/x/{uuid.uuid4().hex}.txt", Body=b"x")
 
     # --------------------------------------------------------------------------------------- Kafka topics and data-readiness independence (task 6.11)
 

@@ -173,6 +173,22 @@ def test_store_errors_map_to_a_stable_reason(error, expected):
         with pytest.raises(expected) as raised:
             call()
         assert raised.value.reason == expected.reason and "fictional" not in str(raised.value), "the reason carries no store text"
+def test_a_denied_put_is_never_followed_by_a_request_on_its_connection():
+    # Garage answers a denied PutObject with 403 before it has read the body and keeps the connection; under load the next request on
+    # it fails with "Bad request: Unknown method". The conformance helper closes the client right after the denied put.
+    from botocore.exceptions import ClientError
+    from storage_conformance import raw_bucket_denial
+    calls = []
+    class Denying:
+        def __getattr__(self, name):
+            def call(**kwargs):
+                calls.append(name)
+                if name == "close":
+                    return None
+                raise ClientError({"Error": {"Code": "AccessDenied", "Message": "fictional"}, "ResponseMetadata": {"HTTPStatusCode": 403}}, name)
+            return call
+    assert raw_bucket_denial(Denying(), "raw-bucket", "k", "text-bucket", "t") == []
+    assert calls == ["get_object", "list_objects_v2", "put_object", "close", "delete_object"]
 def test_the_adapter_has_get_and_head_on_the_text_role_and_nothing_else():
     public = {name for name in dir(StorageProvider) if not name.startswith("_")}
     assert public == {"get_object", "head_object"}, "process_id and layouts are attributes, not operations"

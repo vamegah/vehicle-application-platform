@@ -144,6 +144,11 @@ def raw_bucket_denial(client, raw_bucket: str, raw_key: str, text_bucket: str, t
                        ("PutObject on the text bucket", lambda: client.put_object(Bucket=text_bucket, Key=text_key, Body=b"FICTIONAL write probe")),
                        ("DeleteObject on the text bucket", lambda: client.delete_object(Bucket=text_bucket, Key=text_key))):
         status = _status(call)
+        if what.startswith("PutObject"):
+            # A store may answer a denied PutObject with 403 before it has read the body and keep the connection (Garage does); under
+            # load the unread byte is then parsed as the start of the next request ("Bad request: Unknown method"). Closing the client
+            # drops that connection; the client opens a new one for the next call (open item, 2026-12-16).
+            client.close()
         if status != 403:
             violations.append(f"{what} answered {status}, not 403")
     return violations
