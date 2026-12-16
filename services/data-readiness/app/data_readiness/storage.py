@@ -91,7 +91,7 @@ class ObjectMissing(StorageError):
 def key_in_prefix(key: str, prefix: str) -> bool:
     """Whether the key is under the prefix with something after it and is a plain object key: at most MAX_KEY_LENGTH UTF-16 code
     units, no backslash or control character, and no empty, `.`, or `..` segment (so no traversal can leave the prefix). The rules of
-    `ObjectKeys.check` of legacy-integration."""
+    the Java adapter's `ObjectKeys.check`."""
     if not key.startswith(prefix) or len(key) <= len(prefix) or len(key.encode("utf-16-le", "surrogatepass")) // 2 > MAX_KEY_LENGTH:
         return False
     if "\\" in key or any(ord(c) < 0x20 or ord(c) == 0x7F for c in key):
