@@ -9,6 +9,10 @@ legacy-integration); the error names the tenant and the field, never a value. Th
 is read from Vault once, when the resolver is built, and kept with its Vault version and load time; there is no refresh,
 no TTL, and no Vault read on a request. A tenant that was not loaded is refused (fail closed), never guessed as `shared`.
 Buckets: `autoreliance-text-<env>` and `autoreliance-raw-<env>` (shared), with `-<tenantId>` appended (dedicated).
+Keys: a key is refused unless it is under `<tenantId>/<role>/documents/` with something after it, is at most 1024 characters (UTF-16
+code units, as the Java adapter counts them), and holds no empty, `.`, or `..` segment, no backslash, and no control character: the
+same rules as `ObjectKeys.check` of legacy-integration (open item, 2026-12-16; `libs/test-vectors/storage-key-check.json` runs on both),
+except that this adapter reads documents only and so also requires the `documents/` segment.
 Adapter: `StorageProvider` has `get_object` and `head_object` on the text bucket only. There is no write, delete, list, or
 raw-role code path, and every call checks the bucket and key against the tenant's layout before a request is sent. The
 tenant's own read-only credential comes from `kv/tenants/<tenantId>/storage/data-readiness`, the endpoint, region and
@@ -34,6 +38,7 @@ APPROVAL_REF = re.compile(r"^DEC-(\d{4}-\d{2}-\d{2})-[a-z0-9]+(-[a-z0-9]+)*\Z")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 _TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\Z")
 _S3_URI = re.compile(r"^s3://([^/]+)/(.+)$")
+MAX_KEY_LENGTH = 1024  # UTF-16 code units, as the Java adapter counts
 class StorageError(Exception):
     """Base of every adapter failure; `reason` is a stable, value-free code."""
     reason = "storage-error"
@@ -83,6 +88,15 @@ class StorageUnavailable(StorageError):
     reason = "storage-unavailable"
 class ObjectMissing(StorageError):
     reason = "text-object-missing"
+def key_in_prefix(key: str, prefix: str) -> bool:
+    """Whether the key is under the prefix with something after it and is a plain object key: at most MAX_KEY_LENGTH UTF-16 code
+    units, no backslash or control character, and no empty, `.`, or `..` segment (so no traversal can leave the prefix). The rules of
+    the Java adapter's `ObjectKeys.check`."""
+    if not key.startswith(prefix) or len(key) <= len(prefix) or len(key.encode("utf-16-le", "surrogatepass")) // 2 > MAX_KEY_LENGTH:
+        return False
+    if "\\" in key or any(ord(c) < 0x20 or ord(c) == 0x7F for c in key):
+        return False
+    return all(segment not in ("", ".", "..") for segment in key.split("/"))
 @dataclass(frozen=True)
 class TenantLayout:
     tenant_id: str
@@ -115,7 +129,7 @@ class TenantLayout:
         found_bucket, key = match.groups()
         if found_bucket != bucket:
             raise BucketNotTenants()
-        if not key.startswith(f"{self.tenant_id}/{role}/documents/") or ".." in key.split("/"):
+        if not key_in_prefix(key, f"{self.tenant_id}/{role}/documents/"):
             raise KeyNotTenants()
         return found_bucket, key
 class LayoutResolver:

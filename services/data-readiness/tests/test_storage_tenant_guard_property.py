@@ -172,6 +172,12 @@ def foreign_keys(w: World, role: str):
         st.just(p[:-1]),
         tails.map(lambda x: f"{p}documents/../{x}"),
         tails.map(lambda x: f"{p}documents/{x}/.."),
+        tails.map(lambda x: f"{p}documents//{x}"),
+        tails.map(lambda x: f"{p}documents/./{x}"),
+        tails.map(lambda x: f"{p}documents/{x}/"),
+        tails.map(lambda x: f"{p}documents/{x}/."),
+        st.tuples(tails, st.sampled_from(["\\", "\x00", "\x09", "\x0a", "\x1f", "\x7f"])).map(lambda a: f"{p}documents/{a[0]}{a[1]}y"),
+        st.just(p + "documents/" + "a" * (1025 - len(p + "documents/"))),
         tails.map(lambda x: f"/{p}{x}"),
         tails.map(lambda x: f"{t.upper()}/{role}/{x}"),
         tails.map(lambda x: f"{t}%2F{role}/{x}"),
@@ -185,7 +191,8 @@ def foreign_keys(w: World, role: str):
 def valid(w: World, role: str, uri: str) -> bool:
     """The oracle, independent of the adapter: the target is registered, the URI names exactly the
     resolved bucket, and the key is under `<tenantId>/<role>/documents/` (the adapter's document prefix, inside the
-    `<tenantId>/<role>/` prefix of Property 33) with something after it and no `..` segment."""
+    `<tenantId>/<role>/` prefix of Property 33) with something after it, at most 1024 characters, no backslash or control character,
+    and no empty, `.`, or `..` segment (the rules of the Java adapter, open item 2026-12-16)."""
     if w.kind != REGISTERED:
         return False
     head = f"s3://{w.bucket(role)}/"
@@ -193,7 +200,11 @@ def valid(w: World, role: str, uri: str) -> bool:
         return False
     key = uri[len(head):]
     documents = f"{w.target}/{role}/documents/"
-    return key.startswith(documents) and len(key) > len(documents) and ".." not in key.split("/")
+    if not key.startswith(documents) or len(key) <= len(documents) or len(key) > 1024:
+        return False
+    if any(c == "\\" or ord(c) < 0x20 or ord(c) == 0x7F for c in key):
+        return False
+    return all(segment not in ("", ".", "..") for segment in key.split("/"))
 
 
 def well_formed(w: World, role: str):
