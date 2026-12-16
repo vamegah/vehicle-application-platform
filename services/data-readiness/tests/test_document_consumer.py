@@ -476,13 +476,16 @@ def test_the_audit_event_of_a_refusal_is_not_repeated_when_the_record_is_handled
     assert len(audits(migrated, TENANT_B, event["eventId"])) == 1
 # ------------------------------------------------------------------------------------------------ store-level checks (raw client)
 def test_the_data_readiness_key_gets_403_on_the_raw_bucket_and_on_any_write_to_the_text_bucket(garage):
-    reader = garage.client("data-readiness")
+    # Every denied call has a client of its own: Garage answers a denied PutObject with 403 before it has read the body and keeps the
+    # connection, so under load the next request on that connection is corrupted ("Bad request: Unknown method"). Reproduced against
+    # the pinned image with the container limited to 0.2 CPU (open item, 2026-12-16).
     garage.client("writer").put_object(Bucket=raw_bucket(), Key=f"{TENANT_A}/raw/documents/x/{'0' * 64}.pdf", Body=b"%PDF-fictional")
-    checks = [lambda: reader.get_object(Bucket=raw_bucket(), Key=f"{TENANT_A}/raw/documents/x/{'0' * 64}.pdf"),
-              lambda: reader.list_objects_v2(Bucket=raw_bucket()),
-              lambda: reader.head_object(Bucket=raw_bucket(), Key=f"{TENANT_A}/raw/documents/x/{'0' * 64}.pdf"),
-              lambda: reader.put_object(Bucket=text_bucket(), Key=f"{TENANT_A}/text/documents/x/{'1' * 64}.txt", Body=b"x"),
-              lambda: reader.delete_object(Bucket=text_bucket(), Key=f"{TENANT_A}/text/documents/x/{'1' * 64}.txt")]
+    checks = [lambda: garage.client("data-readiness").get_object(Bucket=raw_bucket(), Key=f"{TENANT_A}/raw/documents/x/{'0' * 64}.pdf"),
+              lambda: garage.client("data-readiness").list_objects_v2(Bucket=raw_bucket()),
+              lambda: garage.client("data-readiness").head_object(Bucket=raw_bucket(), Key=f"{TENANT_A}/raw/documents/x/{'0' * 64}.pdf"),
+              lambda: garage.client("data-readiness").put_object(Bucket=text_bucket(), Key=f"{TENANT_A}/text/documents/x/{'1' * 64}.txt",
+                                                                 Body=b"x"),
+              lambda: garage.client("data-readiness").delete_object(Bucket=text_bucket(), Key=f"{TENANT_A}/text/documents/x/{'1' * 64}.txt")]
     for check in checks:
         with pytest.raises(ClientError) as denied:
             check()

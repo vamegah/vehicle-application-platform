@@ -57,6 +57,16 @@ Garage's permission model is per access key per bucket (read, write, owner); it 
   so the limitation is visible and the suite fails loudly if Garage ever gains prefix scoping; the mitigation test asserts that the same
   read through the adapter is refused before any request is sent. The store-level cross-tenant check is `NOT_APPLICABLE` there and is
   never reported passed.
+- **A denied write leaves its connection unusable (Garage v2.6.0, found 2026-12-16).** Garage answers a denied `PutObject` with 403
+  before it has read the request body, and keeps the connection. Under load the unread bytes are parsed as the start of the next request
+  on that connection: that request fails with `400 InvalidRequest` (`Bad request: Unknown method`) or a closed connection, although its
+  own permission is correct. Reproduced against the pinned image with the container limited to 0.2 CPU and background writes (120 of 250
+  passes of the store-level raw-bucket denial failed); a fresh client after the denied write, or no write before, never failed. The
+  tests therefore never reuse a client after a denied write: `raw_bucket_denial` closes its client right after the denied
+  `PutObject`, and the compose smoke tests and the consumer store-level check give each denied write its own client. A client of the
+  platform that is refused a write on Garage may therefore see one failed request on that connection. The Java adapter classifies such a
+  failure as a store error that is retried (the extraction worker as a transient failure, document discovery on its next tick); that
+  has not been tested under this load. The production backends (AWS S3, Ceph RGW) are not known to behave this way.
 
 ## The SeaweedFS run is a smoke test
 
