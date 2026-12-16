@@ -1,0 +1,157 @@
+{
+  "description": "Open item 3 (2026-12-16): shared test vectors of the object key check. The Java ObjectKeys.check (legacy-integration) and the Python text-object check of data-readiness must accept every `valid` key and refuse every `invalid` key for the tenant and role below, and must differ on `pythonStricter` only: Java accepts them (the key is under <tenantId>/<role>/), Python refuses them (it reads documents/ only). FICTIONAL tenants and keys only.",
+  "fictional": true,
+  "tenantId": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "role": "text",
+  "env": "dev",
+  "valid": [
+    {
+      "name": "a document text object",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "a nested path",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a/b/c/d.txt"
+    },
+    {
+      "name": "a single segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/x"
+    },
+    {
+      "name": "unicode letters",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/\u00e9/\u00fc.txt"
+    },
+    {
+      "name": "spaces",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a b/c d.txt"
+    },
+    {
+      "name": "a hidden-name segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/.hidden/x"
+    },
+    {
+      "name": "two dots inside a segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a..b/x"
+    },
+    {
+      "name": "a trailing dot in a name",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/x."
+    },
+    {
+      "name": "exactly 1024 characters",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "the bare prefix",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/"
+    },
+    {
+      "name": "an empty segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a//b"
+    },
+    {
+      "name": "a leading empty segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents//x"
+    },
+    {
+      "name": "a trailing slash",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/x/"
+    },
+    {
+      "name": "a dot segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/./x"
+    },
+    {
+      "name": "a trailing dot segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/x/."
+    },
+    {
+      "name": "a dot-dot segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/../x"
+    },
+    {
+      "name": "a trailing dot-dot segment",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/x/.."
+    },
+    {
+      "name": "traversal into another tenant",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/../../../7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910/text/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "a backslash",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a\\b"
+    },
+    {
+      "name": "a NUL",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a\u0000b"
+    },
+    {
+      "name": "a tab",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a\tb"
+    },
+    {
+      "name": "a line feed",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a\nb"
+    },
+    {
+      "name": "a unit separator",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a\u001fb"
+    },
+    {
+      "name": "a DEL",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/a\u007fb"
+    },
+    {
+      "name": "1025 characters",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "another tenant",
+      "key": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910/text/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "the other role",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/raw/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.pdf"
+    },
+    {
+      "name": "an upper-case tenant",
+      "key": "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D/text/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "a leading slash",
+      "key": "/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/documents/x"
+    },
+    {
+      "name": "no tenant prefix",
+      "key": "text/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "the role prefix only",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/"
+    },
+    {
+      "name": "the role prefix without its slash",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text"
+    },
+    {
+      "name": "a look-alike tenant",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4f/text/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "an encoded slash after the tenant",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d%2Ftext/documents/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    }
+  ],
+  "pythonStricter": [
+    {
+      "name": "a key outside documents/ under the role prefix",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/other/d0c00000-0000-4000-8000-000000000001/abababababababababababababababababababababababababababababababab.txt"
+    },
+    {
+      "name": "a key directly under the role prefix",
+      "key": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/text/x"
+    }
+  ]
+}
