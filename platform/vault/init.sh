@@ -129,7 +129,8 @@ EOF
   # settings, the tenant's own read-write credential, and the layout entry; kv/tenants/+/storage/data-readiness and
   # kv/platform/storage/admin are deliberately absent. Task 7.6: its REST API verifies the Internal_Principal against the public keys
   # of the transit key internal-principal (never the signing operation) and signs cursors with the cursor key. Task 7.10: the
-  # encryption guard reads each tenant's SSE-KMS key ARN and the shared one (none is seeded here: local key strategy none). Read only;
+  # encryption guard reads each tenant's SSE-KMS key ARN and the shared one (none is seeded here: local key strategy none). Open item 6:
+  # the Ceph RGW key check reads the metadata of the Transit keys autoreliance-<tenantId> (read only: no encrypt, decrypt, or update). Read only;
   # no path of another context.
   vault policy write legacy-integration - >/dev/null <<'EOF'
 path "kv/data/tenants/+/connectors/*" { capabilities = ["read"] }
@@ -140,6 +141,7 @@ path "transit/keys/internal-principal" { capabilities = ["read"] }
 path "kv/data/platform/api/cursor-signing" { capabilities = ["read"] }
 path "kv/data/tenants/+/storage/kms" { capabilities = ["read"] }
 path "kv/data/platform/storage/kms" { capabilities = ["read"] }
+path "transit/keys/autoreliance-*" { capabilities = ["read"] }
 EOF
   vault token create -orphan -policy=legacy-integration -period=768h -display-name=legacy-integration -field=token > "$SERVICE_AUTH_DIR/legacy-integration.tmp"
   chmod 0444 "$SERVICE_AUTH_DIR/legacy-integration.tmp"

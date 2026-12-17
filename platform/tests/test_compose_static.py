@@ -263,11 +263,13 @@ class Services(unittest.TestCase):
         # data-readiness credential or the storage admin credential.
         # Task 7.6: plus the Internal_Principal public keys and the cursor key of its REST API.
         # Task 7.10: plus the per-tenant and the shared SSE-KMS key ARN of the encryption guard.
+        # Open item 6: plus the metadata of the per-tenant Transit keys (read only) for the Ceph RGW key check.
         self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \["read"\] \}', policy),
                          ["kv/data/tenants/+/connectors/*", "kv/data/platform/storage/settings",
                           "kv/data/tenants/+/storage/legacy-integration", "kv/data/tenants/+/storage/layout",
                           "transit/keys/internal-principal", "kv/data/platform/api/cursor-signing",
-                          "kv/data/tenants/+/storage/kms", "kv/data/platform/storage/kms"])
+                          "kv/data/tenants/+/storage/kms", "kv/data/platform/storage/kms",
+                          "transit/keys/autoreliance-*"])
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
