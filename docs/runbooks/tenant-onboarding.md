@@ -27,7 +27,7 @@ change" in `.kiro/specs/autoreliance-phase1-foundation-release-wedge/design.md`.
      checks that the object sits in the bucket and key the tenant's layout resolves to, and checks that `data-readiness` stored its text.
      It exits 0 when the tenant is served and non-zero, naming the tenant, when it is not. It makes no call to any `/admin/` route, so it
      is independent of the read-back. The smoke ingest stays a verification method: it also proves that `data-readiness` serves the
-     tenant. Phase 1 runs it against compose; a Kubernetes variant is an open item.
+     tenant. Phase 1 runs it against compose. A Kubernetes variant is deferred (decided by the user on 2026-12-17): `platform/k8s/` holds the application workloads only, with no Vault, Garage, Kafka, or PostgreSQL manifests, and the script reads those through the compose network.
    - **Aggregate read-back:** `GET /admin/v1/layout/<tenantId>` (task 7.15), as a platform operator. It reports the Vault value and the
      layout cached by `data-readiness` and by the `legacy-integration` storage adapter, each with `loadedAt`, plus `consistent` and a
      `recommendation` that names the process to restart. The read-back proves that no cache is stale; the smoke ingest proves the
