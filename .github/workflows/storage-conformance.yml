@@ -47,6 +47,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven
       - name: Install Apache Maven 3.9.16 (sha512 from DEPENDENCIES.lock.md)
         run: |
           curl -fsSLo maven.tar.gz https://archive.apache.org/dist/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz \
@@ -93,6 +94,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven
       - name: Install Apache Maven 3.9.16 (sha512 from DEPENDENCIES.lock.md)
         run: |
           curl -fsSLo maven.tar.gz https://archive.apache.org/dist/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.tar.gz \
