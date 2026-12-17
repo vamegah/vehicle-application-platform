@@ -4,7 +4,7 @@ Exactly two shared buckets per environment, `autoreliance-raw-{env}` and `autore
 
 - Public access blocked, bucket owner enforced, no versioning, no Object Lock.
 - No bucket default encryption here: the adapter sends the tenant's SSE-KMS key on every put (ADR-015).
-- Dedicated per-tenant buckets are an opt-in exception with their own module (task 7.12). Nothing here creates one.
+- Dedicated per-tenant buckets are an opt-in exception with their own module, `modules/dedicated-bucket` (below). Nothing here creates one.
 
 ```
 terraform init
@@ -25,11 +25,23 @@ Provisioning renders the policies per tenant from the tenant registry. The modul
 | `ceph_bucket_policy_statements[...]` | The same statements with principal `arn:aws:iam:::user/{tenantId}-{context}`, merged into the Ceph RGW bucket policy of each shared bucket |
 | `vault_credential_paths[...]` | `kv/tenants/{tenantId}/storage/{context}`, where provisioning writes the tenant's static keys (Phase 1; short-lived credentials are Phase 2) |
 
+## Dedicated bucket pair (`modules/dedicated-bucket`, opt-in exception, ADR-018 and ADR-021)
+
+For a tenant whose contract needs physical isolation, cost allocation, or a retention profile. Apply it only after the platform owner approved the exception and committed the decision record (`docs/storage-conformance.md`, "Dedicated bucket exception"), and only at onboarding, for a tenant with no stored objects. No configuration here calls it; a test fails if one does. Phase 1 plans and tests it and applies it for no tenant.
+
+- Inputs: `environment`, `tenant_id`, `reason`, `approval_ref`, `approved_at` (the same values as the Vault layout entry), `retention_profile` (default false). Each is validated; a bad value fails the plan.
+- Creates `autoreliance-raw-{env}-{tenantId}` and `autoreliance-text-{env}-{tenantId}` (at most 63 characters; 62 for staging) with public access blocked, bucket owner enforced, no `force_destroy`, no bucket default encryption, and the approval reference, reason, and tenant as tags.
+- `retention_profile = true` (allowed only for reason `retention-profile`) also enables versioning and Object Lock. No default retention rule is set: the period belongs in the decision record.
+- Outputs the IAM and Ceph policies (from `tenant-policy`, with the dedicated bucket names and the same `{tenantId}/{role}/` key prefixes), the Vault credential paths, and the bucket names.
+- To apply, the operator writes a root that calls the module with the AWS provider (credentials from the operator's environment), then writes the Vault layout entry. `storage-provision` does not call Terraform and refuses on AWS S3.
+- Ceph RGW has no module here and no test against a real Ceph (open item).
+
 ## Tests
 
 `python -m unittest discover -s platform/terraform/storage/tests -v` (CI: `.github/workflows/terraform.yml`) runs:
 - `terraform validate` and offline plan snapshots for each environment, with placeholder credentials, `-refresh=false`, and a test-only provider override;
 - the rendered policies for two fictional tenants;
+- plans of `modules/dedicated-bucket` for two fictional tenants (names, settings, tags, policies, and one failing plan per guard);
 - a local evaluation of those policies (tenant B denied on tenant A's objects; `data-readiness` denied on every raw object and any write);
 - repository and secret scans.
 

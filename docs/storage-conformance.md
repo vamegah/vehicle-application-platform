@@ -213,7 +213,9 @@ name differs, and the same adapter class serves both layouts.
    and uses the admin credential at `kv/platform/storage/admin`, which no service policy can read. It creates the two buckets, the
    tenant's bucket-scoped grants, and the two tenant credentials in Vault, checking before every create, and publishes one
    `audit.event.recorded` event with the tenant, reason, approval reference, and bucket names. A re-run changes nothing and emits no
-   event. Phase 1 provisions Garage only. AWS S3 (a Terraform module beside `tenant-policy`) and Ceph RGW are open items; on those
+   event. Phase 1 provisions Garage only. AWS S3 has the Terraform module `platform/terraform/storage/modules/dedicated-bucket` (open item 5, 2026-12-17): it is planned and tested, never
+   applied by default, and `storage-provision` does not call it. The operator applies it for an approved tenant (see the storage README). Ceph RGW is an open
+   item and has no module or test against a real Ceph; on AWS S3 and Ceph RGW
    backends the command refuses. In compose:
 
    ```sh
