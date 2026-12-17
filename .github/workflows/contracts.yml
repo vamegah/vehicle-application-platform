@@ -75,6 +75,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven
       - name: Install buf 1.75.0 (sha256 from the bufbuild release, recorded in DEPENDENCIES.lock.md)
         run: |
           curl -fsSLo buf https://github.com/bufbuild/buf/releases/download/v1.75.0/buf-Linux-x86_64
