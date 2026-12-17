@@ -282,6 +282,164 @@ class Policies(unittest.TestCase):
         self.assertTrue(LocalEvaluator(merged, a_user).allowed("s3:GetObject", a_text))
 
 
+class DedicatedBuckets(unittest.TestCase):
+    """modules/dedicated-bucket (open item 5, AWS half): the opt-in exception pair for one tenant. Plans only, nothing is applied.
+    Tenant A is the physical-isolation case, tenant B the retention-profile case (versioning and Object Lock)."""
+    A_RAW, A_TEXT = f"autoreliance-raw-staging-{TENANT_A}", f"autoreliance-text-staging-{TENANT_A}"
+    B_RAW, B_TEXT = f"autoreliance-raw-staging-{TENANT_B}", f"autoreliance-text-staging-{TENANT_B}"
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        storage = copy_storage(cls._tmp.name)
+        cls.root = storage / "tests" / "dedicated"
+        shutil.copy(storage / ".terraform.lock.hcl", cls.root / ".terraform.lock.hcl")
+        (cls.root / "zz_offline_override.tf").write_text(OFFLINE_OVERRIDE, encoding="utf-8")
+        init(cls.root)
+        terraform("validate", "-no-color", cwd=cls.root)
+        plan = cls.root / "dedicated.tfplan"
+        terraform("plan", "-input=false", "-refresh=false", "-lock=false", "-no-color", f"-out={plan}", cwd=cls.root, env=OFFLINE_AWS)
+        cls.plan = json.loads(terraform("show", "-json", str(plan), cwd=cls.root).stdout)
+        cls.out = {t: cls.plan["planned_values"]["outputs"][f"tenant_{t}"]["value"] for t in ("a", "b")}
+        cls.aws = {t: {c: json.loads(d) for c, d in cls.out[t]["aws"].items()} for t in ("a", "b")}
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+    def changes(self, module: str, rtype: str | None = None) -> list[dict]:
+        return [c for c in self.plan["resource_changes"]
+                if c["address"].startswith(f"module.{module}.") and not c["address"].startswith(f"module.{module}.module.")
+                and (rtype is None or c["type"] == rtype)]
+    def run_plan(self, *variables: str) -> subprocess.CompletedProcess:
+        exe = os.environ.get("TERRAFORM", "terraform")
+        args = [exe, "plan", "-input=false", "-refresh=false", "-lock=false", "-no-color", *[f"-var={v}" for v in variables]]
+        return subprocess.run(args, cwd=self.root, capture_output=True, text=True, encoding="utf-8",
+                              env={**os.environ, "TF_IN_AUTOMATION": "1", "CHECKPOINT_DISABLE": "1", **OFFLINE_AWS})
+    def test_the_plan_names_exactly_the_two_dedicated_buckets_per_tenant(self):
+        for module, names in (("tenant_a", [self.A_RAW, self.A_TEXT]), ("tenant_b", [self.B_RAW, self.B_TEXT])):
+            with self.subTest(module=module):
+                self.assertEqual(sorted(c["change"]["after"]["bucket"] for c in self.changes(module, "aws_s3_bucket")), sorted(names))
+                self.assertEqual({k: v for k, v in self.out[module[-1]]["buckets"].items()}, {"raw": names[0], "text": names[1]})
+                for name in names:
+                    self.assertLessEqual(len(name), 63)
+    def test_tenant_a_plans_only_buckets_public_access_blocks_and_ownership_controls(self):
+        changes = self.changes("tenant_a")
+        self.assertEqual(len(changes), 6)
+        self.assertEqual({c["type"] for c in changes}, {"aws_s3_bucket", "aws_s3_bucket_public_access_block", "aws_s3_bucket_ownership_controls"})
+        self.assertTrue(all(c["change"]["actions"] == ["create"] for c in changes))
+        for c in self.changes("tenant_a", "aws_s3_bucket"):
+            self.assertFalse(c["change"]["after"]["object_lock_enabled"])
+            self.assertFalse(c["change"]["after"]["force_destroy"])
+    def test_every_dedicated_bucket_blocks_public_access_and_enforces_bucket_owner(self):
+        for module in ("tenant_a", "tenant_b"):
+            blocks = self.changes(module, "aws_s3_bucket_public_access_block")
+            self.assertEqual(len(blocks), 2)
+            for b in blocks:
+                for key in ("block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets"):
+                    self.assertIs(b["change"]["after"][key], True, key)
+            owners = self.changes(module, "aws_s3_bucket_ownership_controls")
+            self.assertEqual([o["change"]["after"]["rule"][0]["object_ownership"] for o in owners], ["BucketOwnerEnforced"] * 2)
+    def test_no_bucket_default_encryption_in_any_dedicated_plan(self):
+        types = {c["type"] for c in self.plan["resource_changes"]}
+        self.assertNotIn("aws_s3_bucket_server_side_encryption_configuration", types)
+    def test_versioning_and_object_lock_only_for_the_retention_profile_tenant(self):
+        self.assertEqual(self.changes("tenant_a", "aws_s3_bucket_versioning"), [])
+        self.assertEqual(self.changes("tenant_a", "aws_s3_bucket_object_lock_configuration"), [])
+        versioning = self.changes("tenant_b", "aws_s3_bucket_versioning")
+        locks = self.changes("tenant_b", "aws_s3_bucket_object_lock_configuration")
+        self.assertEqual(len(versioning), 2)
+        self.assertEqual(len(locks), 2)
+        for v in versioning:
+            self.assertEqual(v["change"]["after"]["versioning_configuration"][0]["status"], "Enabled")
+        for lock in locks:
+            self.assertEqual(lock["change"]["after"]["object_lock_enabled"], "Enabled")
+            self.assertFalse(lock["change"]["after"].get("rule"), "no default retention rule: the period is a contract term")
+        for c in self.changes("tenant_b", "aws_s3_bucket"):
+            self.assertTrue(c["change"]["after"]["object_lock_enabled"])
+    def test_buckets_carry_the_approval_reference_and_reason(self):
+        for module, ref, reason, tenant in (("tenant_a", "DEC-2026-12-17-example-tenant-a", "physical-isolation", TENANT_A),
+                                            ("tenant_b", "DEC-2026-12-17-example-tenant-b", "retention-profile", TENANT_B)):
+            for c in self.changes(module, "aws_s3_bucket"):
+                tags = c["change"]["after"]["tags"]
+                with self.subTest(module=module, bucket=c["change"]["after"]["bucket"]):
+                    self.assertEqual(tags["autoreliance:approval-ref"], ref)
+                    self.assertEqual(tags["autoreliance:reason"], reason)
+                    self.assertEqual(tags["autoreliance:tenant-id"], tenant)
+                    self.assertEqual(tags["autoreliance:layout"], "dedicated")
+    def test_the_plan_holds_no_credential(self):
+        self.assertNotIn(OFFLINE_AWS["AWS_SECRET_ACCESS_KEY"], json.dumps(self.plan))
+    # ------------------------------------------------------------------ policies on the dedicated buckets
+    def test_policies_name_only_the_tenants_dedicated_buckets_and_keep_the_key_prefixes(self):
+        for t, tid, raw, text in (("a", TENANT_A, self.A_RAW, self.A_TEXT), ("b", TENANT_B, self.B_RAW, self.B_TEXT)):
+            li = self.aws[t]["legacy-integration"]["Statement"]
+            dr = self.aws[t]["data-readiness"]["Statement"]
+            with self.subTest(tenant=t):
+                objects = [s for s in li if "s3:GetObject" in s["Action"]][0]
+                self.assertEqual(sorted(objects["Resource"]), sorted([f"arn:aws:s3:::{raw}/{tid}/raw/*", f"arn:aws:s3:::{text}/{tid}/text/*"]))
+                self.assertEqual(len(dr), 1)
+                self.assertEqual(dr[0]["Action"], ["s3:GetObject"])
+                self.assertEqual(dr[0]["Resource"], [f"arn:aws:s3:::{text}/{tid}/text/*"])
+                self.assertNotIn(raw, json.dumps(self.aws[t]["data-readiness"]))
+                for doc in self.aws[t].values():
+                    for s in doc["Statement"]:
+                        self.assertFalse({"*", "s3:*"} & set(s["Action"]))
+                        for r in s["Resource"]:
+                            self.assertRegex(r, rf"^arn:aws:s3:::autoreliance-(raw|text)-staging-{tid}(/{tid}/(raw|text)/\*)?$")
+    def test_no_dedicated_policy_names_the_other_tenant_or_a_shared_bucket(self):
+        for t, other in (("a", TENANT_B), ("b", TENANT_A)):
+            text = json.dumps(self.out[t])
+            with self.subTest(tenant=t):
+                self.assertNotIn(other, text)
+                self.assertNotRegex(text, r"autoreliance-(raw|text)-staging[\"/]")
+    def test_a_dedicated_tenant_is_denied_on_the_shared_buckets_and_on_the_other_tenants_pair(self):
+        shared_raw = f"arn:aws:s3:::autoreliance-raw-staging/{TENANT_A}/raw/documents/d1/x.pdf"
+        shared_text = f"arn:aws:s3:::autoreliance-text-staging/{TENANT_A}/text/documents/d1/x.txt"
+        b_text = f"arn:aws:s3:::{self.B_TEXT}/{TENANT_B}/text/documents/d1/x.txt"
+        for ctx in ("legacy-integration", "data-readiness"):
+            a = LocalEvaluator(self.aws["a"][ctx])
+            for action in ("s3:GetObject", "s3:PutObject", "s3:DeleteObject"):
+                for res in (shared_raw, shared_text, b_text):
+                    with self.subTest(context=ctx, action=action, resource=res):
+                        self.assertFalse(a.allowed(action, res))
+        own_text = f"arn:aws:s3:::{self.A_TEXT}/{TENANT_A}/text/documents/d1/x.txt"
+        self.assertTrue(LocalEvaluator(self.aws["a"]["data-readiness"]).allowed("s3:GetObject", own_text))
+        self.assertFalse(LocalEvaluator(self.aws["a"]["data-readiness"]).allowed("s3:PutObject", own_text))
+        self.assertFalse(LocalEvaluator(self.aws["a"]["data-readiness"]).allowed(
+            "s3:GetObject", f"arn:aws:s3:::{self.A_RAW}/{TENANT_A}/raw/documents/d1/x.pdf"))
+        li = LocalEvaluator(self.aws["a"]["legacy-integration"])
+        self.assertTrue(li.allowed("s3:ListBucket", f"arn:aws:s3:::{self.A_TEXT}", {"s3:prefix": f"{TENANT_A}/text/d"}))
+        self.assertFalse(li.allowed("s3:ListBucket", f"arn:aws:s3:::{self.A_TEXT}", {}))
+    def test_ceph_statements_match_the_aws_policy_with_the_tenants_rgw_user(self):
+        for t, tid in (("a", TENANT_A), ("b", TENANT_B)):
+            for ctx in ("legacy-integration", "data-readiness"):
+                with self.subTest(tenant=t, context=ctx):
+                    ceph = json.loads(self.out[t]["ceph"][ctx])
+                    self.assertEqual([{k: v for k, v in s.items() if k != "Principal"} for s in ceph], self.aws[t][ctx]["Statement"])
+                    for s in ceph:
+                        self.assertEqual(s["Principal"], {"AWS": [f"arn:aws:iam:::user/{tid}-{ctx}"]})
+    def test_vault_paths_are_tenant_scoped(self):
+        for t, tid in (("a", TENANT_A), ("b", TENANT_B)):
+            self.assertEqual(self.out[t]["vault"], {"legacy-integration": f"kv/tenants/{tid}/storage/legacy-integration",
+                                                    "data-readiness": f"kv/tenants/{tid}/storage/data-readiness"})
+    # ------------------------------------------------------------------ guards: a bad value is refused at plan time
+    def test_each_guard_refuses_a_bad_value(self):
+        cases = [
+            ("uppercase tenant id", ["tenant_id=" + TENANT_A.upper()], "tenant_id must be a lowercase UUID"),
+            ("tenant id that is not a uuid", ["tenant_id=tenant-a"], "tenant_id must be a lowercase UUID"),
+            ("unknown environment", ["environment=test"], "environment must be dev, staging, or prod"),
+            ("unknown reason", ["reason=because"], "reason must be physical-isolation, cost-allocation, or retention-profile"),
+            ("approval reference without a date", ["approval_ref=DEC-example"], "approval_ref must look like"),
+            ("approval reference in uppercase", ["approval_ref=DEC-2026-12-17-Example"], "approval_ref must look like"),
+            ("approval date that is not a date", ["approved_at=yesterday"], "approved_at must be an ISO-8601 date"),
+            ("timestamp without an offset", ["approved_at=2026-12-17T09:30:00"], "approved_at must be an ISO-8601 date"),
+            ("object lock for another reason", ["retention_profile=true"], "retention_profile may be true only when reason is retention-profile"),
+        ]
+        for label, variables, message in cases:
+            with self.subTest(case=label):
+                proc = self.run_plan(*variables)
+                self.assertNotEqual(proc.returncode, 0, "the plan must fail")
+                self.assertIn(message, re.sub(r"\s+", " ", proc.stdout + proc.stderr))
+    def test_a_retention_profile_reason_with_the_flag_off_plans_without_object_lock(self):
+        proc = self.run_plan("reason=retention-profile")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 class Repository(unittest.TestCase):
     def committed_files(self) -> list[Path]:
         names = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=REPO,
@@ -315,6 +473,22 @@ class Repository(unittest.TestCase):
         text = (STORAGE / "modules/tenant-policy/main.tf").read_text(encoding="utf-8")
         self.assertNotRegex(text, r'(?m)^\s*resource\s+"')
 
+    def test_only_a_test_root_calls_the_dedicated_bucket_module(self):
+        # No default path creates a dedicated pair: the storage root and every other module stay free of the module call.
+        for tf in STORAGE.rglob("*.tf"):
+            rel = tf.relative_to(STORAGE).as_posix()
+            if ".terraform" in rel or rel.startswith(("modules/dedicated-bucket/", "tests/dedicated/")):
+                continue
+            with self.subTest(file=rel):
+                self.assertNotRegex(tf.read_text(encoding="utf-8"), r'(?m)^\s*source\s*=\s*"[^"]*dedicated-bucket')
+    def test_dedicated_bucket_module_has_no_provider_block_and_only_the_five_bucket_resource_types(self):
+        text = (STORAGE / "modules/dedicated-bucket/main.tf").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r'(?m)^\s*provider\s+"')
+        self.assertEqual(set(re.findall(r'(?m)^resource\s+"([a-z0-9_]+)"', text)),
+                         {"aws_s3_bucket", "aws_s3_bucket_public_access_block", "aws_s3_bucket_ownership_controls",
+                          "aws_s3_bucket_versioning", "aws_s3_bucket_object_lock_configuration"})
+        self.assertNotIn("force_destroy = true", text)
+        self.assertNotIn("kms", text.lower().replace("sse-kms", ""))
     def test_versions_equal_the_ledger(self):
         ledger = (REPO / "DEPENDENCIES.lock.md").read_text(encoding="utf-8")
         cli = re.search(r"^\| Terraform CLI \| ([^|]+) \|", ledger, re.M).group(1).strip()

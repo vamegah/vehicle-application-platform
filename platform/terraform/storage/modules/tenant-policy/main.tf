@@ -32,6 +32,15 @@ variable "tenant_id" {
   }
 }
 
+variable "bucket_suffix" {
+  description = "Empty for the two shared buckets. modules/dedicated-bucket passes -<tenantId> for the tenant's dedicated pair."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.bucket_suffix == "" || var.bucket_suffix == "-${var.tenant_id}"
+    error_message = "bucket_suffix must be empty or -<tenant_id>."
+  }
+}
 variable "ceph_user_arn_prefix" {
   description = "ARN prefix of RGW users; the user id is <tenantId>-<context>."
   type        = string
@@ -39,8 +48,8 @@ variable "ceph_user_arn_prefix" {
 }
 
 locals {
-  raw_bucket  = "autoreliance-raw-${var.environment}"
-  text_bucket = "autoreliance-text-${var.environment}"
+  raw_bucket  = "autoreliance-raw-${var.environment}${var.bucket_suffix}"
+  text_bucket = "autoreliance-text-${var.environment}${var.bucket_suffix}"
   raw_prefix  = "${var.tenant_id}/raw/"
   text_prefix = "${var.tenant_id}/text/"
 
