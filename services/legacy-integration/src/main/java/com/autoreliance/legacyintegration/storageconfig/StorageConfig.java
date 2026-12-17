@@ -10,6 +10,7 @@ import com.autoreliance.legacyintegration.storage.LayoutResolver;
 import com.autoreliance.legacyintegration.storage.StorageInitializer;
 import com.autoreliance.legacyintegration.storage.StorageProvider;
 import com.autoreliance.legacyintegration.storage.StorageSecrets;
+import com.autoreliance.legacyintegration.storage.VaultTransitKeyVerifier;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Clock;
@@ -32,7 +33,8 @@ import org.springframework.core.env.Profiles;
  * and their credentials are read from Vault ({@code VAULT_ADDR}, {@code AUTORELIANCE_VAULT_AUTH_FILE}) at initialization; startup fails
  * when Vault or the settings are missing or a dedicated entry is invalid. A layout change takes effect only after a restart or rollout.
  * The encryption settings (task 7.10) are {@code storage.encryption.mode}, {@code storage.encryption.key-strategy}, and for the KMS key
- * check {@code storage.encryption.kms.endpoint}, {@code .region}, and {@code .timeout} (default PT5S); under the {@code prod} profile the
+ * check {@code storage.encryption.kms.provider} ({@code aws}, or {@code vault-transit} for Ceph RGW, open item 6), {@code .endpoint}, {@code .region},
+ * {@code .vault-transit-mount}, and {@code .timeout} (default PT5S); under the {@code prod} profile the
  * encryption guard refuses to start unless every tenant has a verified, enabled SSE-KMS key. The key check is AWS KMS with the default
  * credential chain unless a {@link KmsKeyVerifier} bean is present (tests). Task 7.17: the initialization is a bean of its own, so the
  * layouts it loaded (with their Vault version and load time) are a {@link LayoutResolver} bean beside the provider, read by the layout
@@ -56,7 +58,7 @@ public class StorageConfig {
         Clock clock = Clock.systemUTC();
         EncryptionSettings encryption = encryption(env);
         StorageInitializer.Encryption guard = new StorageInitializer.Encryption(env.acceptsProfiles(Profiles.of("prod")), encryption,
-                () -> verifier.getIfAvailable(() -> AwsKmsKeyVerifier.withDefaultCredentials(encryption)));
+                () -> verifier.getIfAvailable(() -> keyVerifier(env, encryption)));
         return StorageInitializer.initialize(LayoutCacheRegistry.LEGACY_INTEGRATION, env.getRequiredProperty("autoreliance.env"), tenants, source,
                 new JdbcStoredMetadata(dataSource), new OutboxLayoutAudit(dataSource, clock), clock, guard);
     }
@@ -71,10 +73,23 @@ public class StorageConfig {
     public LayoutResolver storageLayouts(StorageInitializer.Initialized initialization) {
         return initialization.layouts();
     }
+    /** The key check of the configured provider: AWS KMS with the default credential chain, or Vault Transit for Ceph RGW (open item 6). */
+    static KmsKeyVerifier keyVerifier(Environment env, EncryptionSettings encryption) {
+        if (encryption.provider() != EncryptionSettings.Provider.VAULT_TRANSIT) {
+            return AwsKmsKeyVerifier.withDefaultCredentials(encryption);
+        }
+        try {
+            return new VaultTransitKeyVerifier(ConnectorRuntimeConfig.vault(env), encryption);
+        } catch (IOException e) {
+            throw new UncheckedIOException("the Vault token file could not be read", e);
+        }
+    }
+
     /** The {@code storage.encryption.*} settings; absent mode and strategy mean {@code none}, and a mismatched pair fails in every profile. */
     static EncryptionSettings encryption(Environment env) {
         Duration timeout = Binder.get(env).bind("storage.encryption.kms.timeout", Duration.class).orElse(null);
         return EncryptionSettings.of(env.getProperty("storage.encryption.mode"), env.getProperty("storage.encryption.key-strategy"),
-                env.getProperty("storage.encryption.kms.endpoint"), env.getProperty("storage.encryption.kms.region"), timeout);
+                env.getProperty("storage.encryption.kms.endpoint"), env.getProperty("storage.encryption.kms.region"), timeout,
+                env.getProperty("storage.encryption.kms.provider"), env.getProperty("storage.encryption.kms.vault-transit-mount"));
     }
 }

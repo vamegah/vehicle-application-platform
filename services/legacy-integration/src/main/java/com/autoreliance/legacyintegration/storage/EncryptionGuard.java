@@ -80,7 +80,7 @@ public final class EncryptionGuard {
             try {
                 for (Map.Entry<UUID, String> e : keys.entrySet()) {
                     try {
-                        kms.verify(e.getValue());
+                        kms.verify(e.getKey(), e.getValue());
                     } catch (Exception failure) {
                         throw new Refused("the SSE-KMS key of tenant " + e.getKey() + " cannot be used: " + safe(failure, e.getValue()));
                     }

@@ -246,3 +246,15 @@ Onboarding rules:
   implemented. The adapter check also holds when `storage-provision` was bypassed and the entry was written to Vault by hand.
 - **Phase 2 trigger.** When a second engineer or a security reviewer joins the project, the exception needs two approvers: the platform
   owner and security. Phase 1 has no two-approver workflow, field, or task.
+
+## Ceph RGW SSE-KMS key check (Vault Transit)
+
+Open item 6, decided by the user on 2026-12-17. Ceph RGW can use Vault Transit as its SSE-KMS key store (Ceph documentation, "HashiCorp Vault Integration"), so the `prod` encryption guard has a second key check beside AWS KMS. KMIP and Barbican are not implemented.
+
+- Select it with `storage.encryption.kms.provider=vault-transit` (default `aws`). `storage.encryption.kms.vault-transit-mount` names the Transit mount (default `transit`). The AWS endpoint and region settings must be absent with this provider, and the mode must be `sse-kms`; a bad combination fails the start in every profile.
+- The value stored at `kv/tenants/<tenantId>/storage/kms` (field `keyArn`, unchanged) is the Transit key name `autoreliance-<tenantId>`: the name RGW sends as the SSE key id. A name that is not the tenant's own is refused at startup, so a tenant cannot point at another tenant's key.
+- The guard reads `<mount>/keys/<name>` once per tenant, within `storage.encryption.kms.timeout`, and refuses the start when the key is missing, does not support encryption and decryption, is `exportable`, or allows plaintext backup, or when a field is missing or the read fails. A refusal names the tenant and the condition, never the key name or a Vault response.
+- The legacy-integration policy has `read` on `transit/keys/autoreliance-*` only, and no encrypt, decrypt, update, or list. The check uses the platform Vault. If your Ceph RGW uses a different Vault, its Transit keys are not visible to this check, so run RGW against the same Vault or extend the check first.
+- Create a tenant key (operator, once per tenant): `vault write -f transit/keys/autoreliance-<tenantId> type=aes256-gcm96`. Never pass `exportable` or `allow_plaintext_backup`.
+- RGW side (deployment, not code): `rgw crypt vault auth = agent` (or `token` with a token file), `rgw crypt vault addr`, `rgw crypt vault secret engine = transit`, and a token policy from the Ceph documentation. Ceph does not renew a Vault token itself, so use the Vault agent in production. Use separate Vault containers or prefixes for SSE-KMS and SSE-S3 keys.
+- Not covered by the guard: that RGW accepts the key and encrypts objects. That is the pre-production storage checklist (item 7), run against a real RGW.
