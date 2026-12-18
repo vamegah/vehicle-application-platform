@@ -178,19 +178,21 @@ satisfies an item (the SeaweedFS external-mode run only proves that the runner w
 | Item | Ceph RGW | AWS S3 |
 |---|---|---|
 | External-backend runner mode for the Java and Python suites | BUILT (task 7.9d; proved on SeaweedFS in CI) | BUILT (task 7.9d) |
-| Backend file and credentials provisioned with the production policies (above) | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
-| Java suite, shared layout, every check PASSED (store-level cross-tenant included) | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
-| Java suite, dedicated layout, every check PASSED | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
-| Python suite, shared layout, every check PASSED | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
-| Python suite, dedicated layout, every check PASSED | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
-| Negative fixture: tenant B key granted tenant A's prefix fails the cross-tenant check | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
-| Negative fixture: `data-readiness` key granted the raw bucket fails the raw-bucket denial check | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Backend file and credentials provisioned with the production policies (above) | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
+| Java suite, shared layout, every check PASSED (store-level cross-tenant included) | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
+| Java suite, dedicated layout, every check PASSED | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
+| Python suite, shared layout, every check PASSED | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
+| Python suite, dedicated layout, every check PASSED | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
+| Negative fixture: tenant B key granted tenant A's prefix fails the cross-tenant check | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
+| Negative fixture: `data-readiness` key granted the raw bucket fails the raw-bucket denial check | PASSED on a sandbox cluster, 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
 | Identity quota checked for the expected tenant count (two credentials per tenant) | NOT YET RUN | NOT YET RUN |
-| SSE-KMS: real key check, `prod` guard, and an encrypted put with the tenant's own key | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| SSE-KMS: real key check, `prod` guard, and an encrypted put with the tenant's own key | PASSED on a sandbox cluster (Vault Transit), 2026-12-18 | PASSED in a sandbox account, 2026-12-17 |
 
-The sandbox results are in [`docs/verification/2026-12-17-aws-s3-sandbox.md`](verification/2026-12-17-aws-s3-sandbox.md). They are not a
-production run: repeat the AWS S3 column in the production account before the first production deployment. The opt-in test
-`AwsSandboxEncryptionTest` (`AUTORELIANCE_AWS_SANDBOX=1` and three key ARNs; CI never sets them) runs the SSE-KMS row.
+The sandbox results are in [`docs/verification/2026-12-17-aws-s3-sandbox.md`](verification/2026-12-17-aws-s3-sandbox.md) and
+[`docs/verification/2026-12-18-ceph-rgw-sandbox.md`](verification/2026-12-18-ceph-rgw-sandbox.md). They are not production runs: repeat
+both columns against the production account and the production Ceph cluster before the first production deployment. The opt-in tests
+`AwsSandboxEncryptionTest` (`AUTORELIANCE_AWS_SANDBOX=1`) and `CephSandboxEncryptionTest` (`AUTORELIANCE_CEPH_SANDBOX=1`) run the SSE-KMS
+row; CI never sets either variable.
 
 ## Dedicated bucket exception: approval path and rollout
 
@@ -263,5 +265,5 @@ Open item 6, decided by the user on 2026-12-17. Ceph RGW can use Vault Transit a
 - The guard reads `<mount>/keys/<name>` once per tenant, within `storage.encryption.kms.timeout`, and refuses the start when the key is missing, does not support encryption and decryption, is `exportable`, or allows plaintext backup, or when a field is missing or the read fails. A refusal names the tenant and the condition, never the key name or a Vault response.
 - The legacy-integration policy has `read` on `transit/keys/autoreliance-*` only, and no encrypt, decrypt, update, or list. The check uses the platform Vault. If your Ceph RGW uses a different Vault, its Transit keys are not visible to this check, so run RGW against the same Vault or extend the check first.
 - Create a tenant key (operator, once per tenant): `vault write -f transit/keys/autoreliance-<tenantId> type=aes256-gcm96`. Never pass `exportable` or `allow_plaintext_backup`.
-- RGW side (deployment, not code): `rgw crypt vault auth = agent` (or `token` with a token file), `rgw crypt vault addr`, `rgw crypt vault secret engine = transit`, and a token policy from the Ceph documentation. Ceph does not renew a Vault token itself, so use the Vault agent in production. Use separate Vault containers or prefixes for SSE-KMS and SSE-S3 keys.
-- Not covered by the guard: that RGW accepts the key and encrypts objects. That is the pre-production storage checklist (item 7), run against a real RGW.
+- RGW side (deployment, not code): `rgw crypt s3 kms backend = vault`, `rgw crypt vault auth = agent` (or `token` with a token file), `rgw crypt vault addr`, `rgw crypt vault secret engine = transit compat=0` (new installs: only the new Transit policy is needed), `rgw crypt vault prefix = /v1/transit` (required: without it every SSE-KMS put fails with 500, "Request to Vault failed"), and the token policy from the Ceph documentation. A token file must be readable by the RGW user only (mode 0740 or tighter, owner `ceph`), or RGW refuses it. Ceph does not renew a Vault token itself, so use the Vault agent in production. Use separate Vault containers or prefixes for SSE-KMS and SSE-S3 keys. All three settings were found and verified on a sandbox cluster on 2026-12-18.
+- Not covered by the guard: that RGW accepts the key and encrypts objects. That is the pre-production storage checklist (item 7). On a sandbox cluster RGW answered an SSE-KMS put with `aws:kms` and the tenant's Transit key name, which the adapter accepts (2026-12-18).
