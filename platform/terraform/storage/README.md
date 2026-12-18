@@ -21,7 +21,7 @@ Provisioning renders the policies per tenant from the tenant registry. The modul
 | Output | Content |
 |---|---|
 | `aws_iam_policy["legacy-integration"]` | `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on `autoreliance-raw-{env}/{tenantId}/raw/*` and `autoreliance-text-{env}/{tenantId}/text/*`; `s3:ListBucket` on each bucket with `StringLike` `s3:prefix` = `{tenantId}/raw/*` or `{tenantId}/text/*` |
-| `aws_iam_policy["data-readiness"]` | `s3:GetObject` on `autoreliance-text-{env}/{tenantId}/text/*` only: no raw bucket, no list, write, or delete |
+| `aws_iam_policy["data-readiness"]` | `s3:GetObject` on `autoreliance-text-{env}/{tenantId}/text/*`, and `s3:ListBucket` on the text bucket with `StringLike` `s3:prefix` = `{tenantId}/text/*` (without it AWS S3 answers a missing key with 403, not 404; 2026-12-17): no raw bucket, no write or delete |
 | `ceph_bucket_policy_statements[...]` | The same statements with principal `arn:aws:iam:::user/{tenantId}-{context}`, merged into the Ceph RGW bucket policy of each shared bucket |
 | `vault_credential_paths[...]` | `kv/tenants/{tenantId}/storage/{context}`, where provisioning writes the tenant's static keys (Phase 1; short-lived credentials are Phase 2) |
 

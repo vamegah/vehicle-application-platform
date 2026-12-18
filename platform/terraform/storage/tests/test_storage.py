@@ -191,17 +191,23 @@ class Policies(unittest.TestCase):
     def statements(self, tenant: str, ctx: str) -> list[dict]:
         return self.aws[tenant][ctx]["Statement"]
 
-    def test_data_readiness_has_one_allow_get_on_its_text_prefix_only(self):
+    def test_data_readiness_has_get_on_its_text_prefix_and_list_of_that_prefix_only(self):
+        # The prefix-scoped list right (2026-12-17) makes AWS S3 answer a missing key with 404 instead of 403.
         for t, tid in (("a", TENANT_A), ("b", TENANT_B)):
             with self.subTest(tenant=t):
-                st = self.statements(t, "data-readiness")
-                self.assertEqual(len(st), 1)
-                self.assertEqual(st[0]["Effect"], "Allow")
-                self.assertEqual(st[0]["Action"], ["s3:GetObject"])
-                self.assertEqual(st[0]["Resource"], [f"arn:aws:s3:::autoreliance-text-staging/{tid}/text/*"])
+                st = {s["Sid"]: s for s in self.statements(t, "data-readiness")}
+                self.assertEqual(set(st), {"ReadOwnText", "ListOwnTextPrefix"})
+                self.assertTrue(all(s["Effect"] == "Allow" for s in st.values()))
+                self.assertEqual(st["ReadOwnText"]["Action"], ["s3:GetObject"])
+                self.assertEqual(st["ReadOwnText"]["Resource"], [f"arn:aws:s3:::autoreliance-text-staging/{tid}/text/*"])
+                self.assertNotIn("Condition", st["ReadOwnText"])
+                self.assertEqual(st["ListOwnTextPrefix"]["Action"], ["s3:ListBucket"])
+                self.assertEqual(st["ListOwnTextPrefix"]["Resource"], ["arn:aws:s3:::autoreliance-text-staging"])
+                self.assertEqual(st["ListOwnTextPrefix"]["Condition"], {"StringLike": {"s3:prefix": [f"{tid}/text/*"]}})
                 text = json.dumps(self.aws[t]["data-readiness"])
                 self.assertNotIn("autoreliance-raw", text)
-                self.assertFalse(set(st[0]["Action"]) & WRITE_OR_LIST)
+                for s in st.values():
+                    self.assertFalse(set(s["Action"]) & {"s3:PutObject", "s3:DeleteObject", "s3:*", "*"})
 
     def test_legacy_integration_covers_only_the_tenants_two_prefixes(self):
         for t, tid in (("a", TENANT_A), ("b", TENANT_B)):
@@ -271,7 +277,13 @@ class Policies(unittest.TestCase):
             self.assertFalse(dr.allowed(action, own_raw), action)
         self.assertFalse(dr.allowed("s3:ListBucket", "arn:aws:s3:::autoreliance-raw-staging", {"s3:prefix": f"{TENANT_A}/raw/"}))
         self.assertFalse(dr.allowed("s3:PutObject", own_text))
+        self.assertFalse(dr.allowed("s3:DeleteObject", own_text))
         self.assertTrue(dr.allowed("s3:GetObject", own_text))
+        text = "arn:aws:s3:::autoreliance-text-staging"
+        self.assertTrue(dr.allowed("s3:ListBucket", text, {"s3:prefix": f"{TENANT_A}/text/documents/"}))
+        self.assertFalse(dr.allowed("s3:ListBucket", text, {}), "no list of the whole bucket")
+        self.assertFalse(dr.allowed("s3:ListBucket", text, {"s3:prefix": f"{TENANT_B}/text/"}), "no list of another tenant's prefix")
+        self.assertFalse(dr.allowed("s3:ListBucket", text, {"s3:prefix": f"{TENANT_A}/raw/"}))
 
     def test_ceph_statements_give_the_same_decisions_for_their_principal(self):
         a_text = f"arn:aws:s3:::autoreliance-text-staging/{TENANT_A}/text/documents/d1/x.txt"
@@ -374,9 +386,12 @@ class DedicatedBuckets(unittest.TestCase):
             with self.subTest(tenant=t):
                 objects = [s for s in li if "s3:GetObject" in s["Action"]][0]
                 self.assertEqual(sorted(objects["Resource"]), sorted([f"arn:aws:s3:::{raw}/{tid}/raw/*", f"arn:aws:s3:::{text}/{tid}/text/*"]))
-                self.assertEqual(len(dr), 1)
-                self.assertEqual(dr[0]["Action"], ["s3:GetObject"])
-                self.assertEqual(dr[0]["Resource"], [f"arn:aws:s3:::{text}/{tid}/text/*"])
+                self.assertEqual(len(dr), 2)
+                read = [s for s in dr if s["Action"] == ["s3:GetObject"]][0]
+                listing = [s for s in dr if s["Action"] == ["s3:ListBucket"]][0]
+                self.assertEqual(read["Resource"], [f"arn:aws:s3:::{text}/{tid}/text/*"])
+                self.assertEqual(listing["Resource"], [f"arn:aws:s3:::{text}"])
+                self.assertEqual(listing["Condition"], {"StringLike": {"s3:prefix": [f"{tid}/text/*"]}})
                 self.assertNotIn(raw, json.dumps(self.aws[t]["data-readiness"]))
                 for doc in self.aws[t].values():
                     for s in doc["Statement"]:

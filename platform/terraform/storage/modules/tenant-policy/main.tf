@@ -4,8 +4,11 @@
 #
 #   legacy-integration: Get/Put/Delete on {tenantId}/raw/* and {tenantId}/text/*, ListBucket on each bucket only for
 #                       its own prefix (StringLike s3:prefix).
-#   data-readiness:     GetObject on {tenantId}/text/* only. No statement names the raw bucket; no list, write, or
-#                       delete action.
+#   data-readiness:     GetObject on {tenantId}/text/*, and ListBucket on the text bucket only for {tenantId}/text/*
+#                       (StringLike s3:prefix). No statement names the raw bucket; no write or delete action. The
+#                       list right exists because AWS S3 answers a GetObject of a missing key with 403 instead of 404
+#                       when the caller may not list, so without it a missing text object would look like an access
+#                       denial (found against real S3 and decided by the user on 2026-12-17).
 #
 # AWS S3: an IAM identity policy per tenant and context (attached to that tenant's user or role).
 # Ceph RGW: the equivalent bucket-policy statements, with the tenant's RGW user as principal, merged into the policy
@@ -82,6 +85,13 @@ locals {
       Effect   = "Allow"
       Action   = ["s3:GetObject"]
       Resource = ["arn:aws:s3:::${local.text_bucket}/${local.text_prefix}*"]
+    },
+    {
+      Sid       = "ListOwnTextPrefix"
+      Effect    = "Allow"
+      Action    = ["s3:ListBucket"]
+      Resource  = ["arn:aws:s3:::${local.text_bucket}"]
+      Condition = { StringLike = { "s3:prefix" = ["${local.text_prefix}*"] } }
     },
   ]
 

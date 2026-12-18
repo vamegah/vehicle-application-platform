@@ -25,3 +25,5 @@ platform/.env
 platform/fixtures/documents/*/onboarding-smoke/
 # The compose override of compose smoke test 33 (task 7.13), removed by the test.
 platform/.onboarding-*.override.yml
+# Local sandbox runs against a real cloud account (open item 7): state, key ARNs, backend files. Never committed.
+.sandbox/

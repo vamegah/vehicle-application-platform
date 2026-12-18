@@ -149,8 +149,10 @@ Provision, before the run, exactly what the design's production policies describ
   `autoreliance-text-<env>/<tenantId>/text/*`, and `s3:ListBucket` on each bucket with `StringLike` on `s3:prefix` equal to
   `<tenantId>/raw/*` or `<tenantId>/text/*`; no owner or bucket-management right;
 - `legacy-integration:dedicated`: the same on the tenant's own buckets;
-- `data-readiness:<tenant>`: only `s3:GetObject` on the tenant's text prefix (`autoreliance-text-<env>/<tenantId>/text/*`, or its own text
-  bucket for the dedicated tenant); no list, write, or delete, and no statement that names a raw bucket;
+- `data-readiness:<tenant>`: `s3:GetObject` on the tenant's text prefix (`autoreliance-text-<env>/<tenantId>/text/*`, or its own text
+  bucket for the dedicated tenant) and `s3:ListBucket` on that text bucket with `StringLike` on `s3:prefix` equal to `<tenantId>/text/*`;
+  no write or delete, and no statement that names a raw bucket. The list right is what makes AWS S3 answer a `GetObject` of a missing key
+  with 404 rather than 403, so the adapter can tell a missing text object from a denial (found on real S3, decided on 2026-12-17);
 - the two negative fixtures, deliberately over-broad, in the non-production account only: `negative:data-readiness-over-broad` with
   `s3:GetObject` and `s3:ListBucket` on the raw bucket and `s3:PutObject` and `s3:DeleteObject` on the text bucket;
   `negative:tenant-b-over-broad` with `s3:GetObject` on tenant A's text prefix.
@@ -176,14 +178,19 @@ satisfies an item (the SeaweedFS external-mode run only proves that the runner w
 | Item | Ceph RGW | AWS S3 |
 |---|---|---|
 | External-backend runner mode for the Java and Python suites | BUILT (task 7.9d; proved on SeaweedFS in CI) | BUILT (task 7.9d) |
-| Backend file and credentials provisioned with the production policies (above) | NOT YET RUN | NOT YET RUN |
-| Java suite, shared layout, every check PASSED (store-level cross-tenant included) | NOT YET RUN | NOT YET RUN |
-| Java suite, dedicated layout, every check PASSED | NOT YET RUN | NOT YET RUN |
-| Python suite, shared layout, every check PASSED | NOT YET RUN | NOT YET RUN |
-| Python suite, dedicated layout, every check PASSED | NOT YET RUN | NOT YET RUN |
-| Negative fixture: tenant B key granted tenant A's prefix fails the cross-tenant check | NOT YET RUN | NOT YET RUN |
-| Negative fixture: `data-readiness` key granted the raw bucket fails the raw-bucket denial check | NOT YET RUN | NOT YET RUN |
+| Backend file and credentials provisioned with the production policies (above) | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Java suite, shared layout, every check PASSED (store-level cross-tenant included) | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Java suite, dedicated layout, every check PASSED | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Python suite, shared layout, every check PASSED | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Python suite, dedicated layout, every check PASSED | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Negative fixture: tenant B key granted tenant A's prefix fails the cross-tenant check | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+| Negative fixture: `data-readiness` key granted the raw bucket fails the raw-bucket denial check | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
 | Identity quota checked for the expected tenant count (two credentials per tenant) | NOT YET RUN | NOT YET RUN |
+| SSE-KMS: real key check, `prod` guard, and an encrypted put with the tenant's own key | NOT YET RUN | PASSED in a sandbox account, 2026-12-17 |
+
+The sandbox results are in [`docs/verification/2026-12-17-aws-s3-sandbox.md`](verification/2026-12-17-aws-s3-sandbox.md). They are not a
+production run: repeat the AWS S3 column in the production account before the first production deployment. The opt-in test
+`AwsSandboxEncryptionTest` (`AUTORELIANCE_AWS_SANDBOX=1` and three key ARNs; CI never sets them) runs the SSE-KMS row.
 
 ## Dedicated bucket exception: approval path and rollout
 
