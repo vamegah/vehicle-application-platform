@@ -22,13 +22,15 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Smoke and migration test (tasks 1.1 and 1.5). The context starts with only PostgreSQL running (no other context,
  * broker, or Vault), applies its Flyway migrations to an empty, bootstrapped database as its own login role, and its
- * contracted health route returns 200. The application JSON mapper is the Jackson 3 JsonMapper (ADR-006).
+ * contracted health route returns 200. The application JSON mapper is the Jackson 3 JsonMapper (ADR-006). Task 9.1: without a Neo4j URI
+ * the context has no graph beans and integrationGraph reports UNKNOWN (configured: false).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HealthSmokeTest {
 
     static final String SCHEMA = "integration";
-    static final List<String> BASELINE_TABLES = List.of("outbox", "inbox_event");
+    // Task 9.1: plus the domain tables of V4.
+    static final List<String> BASELINE_TABLES = List.of("outbox", "inbox_event", "firmware_change", "impact_result", "integration_risk_score");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -59,6 +61,19 @@ class HealthSmokeTest {
         assertThat(body.get("status").asString()).isEqualTo("up");
         assertThat(body.get("context").asString()).isEqualTo("integration-intelligence");
         assertThat(body.size()).isEqualTo(2);
+    }
+
+    @Autowired
+    org.springframework.context.ApplicationContext context;
+
+    @Test
+    void withoutANeo4jUriTheContextHasNoGraphBeansAndTheGraphHealthIsUnknown() {
+        assertThat(context.getBeansOfType(org.neo4j.driver.Driver.class)).isEmpty();
+        assertThat(context.getBeansOfType(com.autoreliance.integrationintelligence.graph.DependencyGraphRepository.class)).isEmpty();
+        var health = context.getBean(com.autoreliance.integrationintelligence.graph.IntegrationGraphConfig.HEALTH,
+                org.springframework.boot.health.contributor.HealthIndicator.class).health();
+        assertThat(health.getStatus()).isEqualTo(org.springframework.boot.health.contributor.Status.UNKNOWN);
+        assertThat(health.getDetails()).containsEntry("configured", false);
     }
 
     @Test

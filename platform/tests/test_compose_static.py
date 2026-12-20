@@ -117,15 +117,19 @@ class Services(unittest.TestCase):
         for name in CORE:
             with self.subTest(service=name):
                 self.assertNotIn("profiles:", self.svc[name])
-        for name in SUPPORTING - {"redis"}:
+        for name in SUPPORTING - {"redis", "neo4j"}:
             with self.subTest(service=name):
                 self.assertIn("    profiles: [infra, all]\n", self.svc[name])
         self.assertIn("    profiles: [infra, data-platform, all]\n", self.svc["redis"])
+        # Task 9.1 (decided by the user on 2026-12-18): integration-config also starts Neo4j, the Dependency_Graph store of
+        # integration-intelligence, the way data-platform starts Redis for the Celery broker.
+        self.assertIn("    profiles: [infra, integration-config, all]\n", self.svc["neo4j"])
         for name, profile in DEPLOYABLES.items():
             with self.subTest(service=name):
                 self.assertIn(f"    profiles: [{profile}, all]\n", self.svc[name])
                 deps = set(re.findall(r"(?m)^      ([a-z0-9-]+):\n        condition:", self.svc[name]))
-                allowed = CORE | ({"redis", "data-readiness-migrate"} if name in CELERY else {"data-readiness-migrate"} if name == CONSUMER else set())
+                allowed = CORE | ({"redis", "data-readiness-migrate"} if name in CELERY else {"data-readiness-migrate"} if name == CONSUMER
+                                  else {"neo4j"} if name == "integration-config" else set())
                 self.assertTrue(deps <= allowed, f"{name} depends on {deps - allowed}")
 
     def test_deployables_are_built_from_platform_deployables_with_a_local_tag(self):

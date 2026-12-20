@@ -2,6 +2,8 @@
 # standalone application.yml files. Each context keeps its own database settings (environment, Vault from task 4.4):
 #   AUTORELIANCE_DB_INTEGRATION_URL, AUTORELIANCE_DB_INTEGRATION_PASSWORD        (role `integration`)
 #   AUTORELIANCE_DB_CONFIGURATION_URL, AUTORELIANCE_DB_CONFIGURATION_PASSWORD    (role `configuration`)
+# and, for integration-intelligence only (task 9.1; the only holder of Neo4j credentials, configuration-assurance binds none):
+#   AUTORELIANCE_NEO4J_INTEGRATION_URI, AUTORELIANCE_NEO4J_INTEGRATION_PASSWORD  (user `neo4j`)
 spring:
   application:
     name: integration-config
@@ -24,6 +26,6 @@ management:
       show-components: always
       group:
         integration-intelligence:
-          include: integrationDatabase
+          include: integrationDatabase, integrationGraph
         configuration-assurance:
           include: configurationDatabase

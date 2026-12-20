@@ -1,0 +1,95 @@
+package com.autoreliance.integrationintelligence.graph;
+
+import com.autoreliance.tenancy.graph.TenantCypher;
+import com.autoreliance.tenancy.graph.TenantGraph;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.neo4j.driver.Record;
+import org.neo4j.driver.types.Node;
+import org.neo4j.driver.types.Path;
+
+/**
+ * Tenant-scoped access to the Dependency_Graph (task 9.1, Req 4.3, 15.3, 21.1). Every method takes the tenant and builds its statement with
+ * {@link TenantCypher}, so every read and write matches and writes {@code tenantId} and {@code Tenant_<id>}; a node or relationship of
+ * another tenant is never matched, returned, or traversed. Nodes are identified by {@code canonicalId} within a tenant and label.
+ * Per-entity versions and the retry buffer of the identity consumer belong to task 9.2.
+ */
+public final class DependencyGraphRepository {
+    /** A node of one tenant: its entity label, its Canonical_ID, and its other properties (never tenantId). */
+    public record GraphNode(String label, UUID canonicalId, Map<String, Object> properties) {
+    }
+
+    /** A node reached by a traversal and the fewest hops it took. */
+    public record Reached(GraphNode node, int depth) {
+    }
+
+    private final TenantGraph graph;
+
+    public DependencyGraphRepository(TenantGraph graph) {
+        this.graph = graph;
+    }
+
+    private static TenantCypher cypher(UUID tenant) {
+        return TenantCypher.forTenant(tenant, DependencyGraph.VOCABULARY);
+    }
+
+    private static Map<String, Object> key(UUID canonicalId) {
+        if (canonicalId == null) {
+            throw new IllegalArgumentException("a node needs its canonicalId");
+        }
+        return Map.of(DependencyGraph.CANONICAL_ID, canonicalId.toString());
+    }
+
+    public Optional<GraphNode> find(UUID tenant, String label, UUID canonicalId) {
+        List<Record> rows = graph.read(cypher(tenant).matchNodes(label, key(canonicalId), 1));
+        return rows.isEmpty() ? Optional.empty() : Optional.of(node(rows.get(0).get("n").asNode()));
+    }
+
+    /** Creates the node or updates its properties; {@code properties} may not name canonicalId or tenantId. */
+    public GraphNode mergeNode(UUID tenant, String label, UUID canonicalId, Map<String, ?> properties) {
+        if (properties != null && properties.containsKey(DependencyGraph.CANONICAL_ID)) {
+            throw new IllegalArgumentException("canonicalId is the node's key, not one of its properties");
+        }
+        List<Record> rows = graph.write(cypher(tenant).mergeNode(label, key(canonicalId), properties == null ? Map.of() : properties));
+        return node(rows.get(0).get("n").asNode());
+    }
+
+    /**
+     * Creates or updates a relationship between two nodes of this tenant. Returns false, and writes nothing, when either node does not
+     * exist in this tenant (a node of another tenant with the same canonicalId does not count).
+     */
+    public boolean mergeRelationship(UUID tenant, String fromLabel, UUID from, String type, String toLabel, UUID to) {
+        return !graph.write(cypher(tenant).mergeRelationship(fromLabel, key(from), type, toLabel, key(to), Map.of())).isEmpty();
+    }
+
+    /** The nodes reached from one node over {@code types} within {@code maxDepth} hops, each with its fewest hops. */
+    public List<Reached> neighborhood(UUID tenant, String label, UUID canonicalId, Set<String> types, int maxDepth, int limit) {
+        Map<UUID, Reached> reached = new LinkedHashMap<>();
+        for (Record row : graph.read(cypher(tenant).neighborhood(label, key(canonicalId), types, maxDepth, limit))) {
+            Path path = row.get("p").asPath();
+            GraphNode end = node(path.end());
+            int depth = path.length();
+            reached.merge(end.canonicalId(), new Reached(end, depth), (a, b) -> a.depth() <= b.depth() ? a : b);
+        }
+        reached.remove(canonicalId);
+        return List.copyOf(reached.values());
+    }
+
+    private static GraphNode node(Node n) {
+        String label = null;
+        for (String l : n.labels()) {
+            if (DependencyGraph.LABELS.contains(l)) {
+                label = l;
+            }
+        }
+        Map<String, Object> props = new HashMap<>(n.asMap());
+        props.remove("tenantId");
+        Object id = props.remove(DependencyGraph.CANONICAL_ID);
+        return new GraphNode(label, UUID.fromString(String.valueOf(id)), Map.copyOf(props));
+    }
+}

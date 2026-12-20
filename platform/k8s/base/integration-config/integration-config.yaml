@@ -55,6 +55,17 @@ spec:
                 secretKeyRef:
                   name: configuration-db
                   key: password
+            # Task 9.1: integration-intelligence only (the only holder of Neo4j credentials).
+            - name: AUTORELIANCE_NEO4J_INTEGRATION_URI
+              valueFrom:
+                secretKeyRef:
+                  name: integration-neo4j
+                  key: uri
+            - name: AUTORELIANCE_NEO4J_INTEGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: integration-neo4j
+                  key: password
             - name: JAVA_TOOL_OPTIONS
               value: -Djava.io.tmpdir=/tmp
           resources:
