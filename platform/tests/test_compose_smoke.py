@@ -831,7 +831,9 @@ class ComposeSmoke(unittest.TestCase):
             with self.subTest(profile=profile):
                 proc = compose("config", "--services", env={"COMPOSE_PROFILES": profile})
                 # Task 6.1: data-platform also starts the one local Redis, the broker of the Celery worker and beat.
-                expected = CORE | set(services) | ({"redis", "data-readiness-migrate"} if profile == "data-platform" else set())
+                # Task 9.1: integration-config also starts Neo4j, the Dependency_Graph store of integration-intelligence.
+                expected = CORE | set(services) | ({"redis", "data-readiness-migrate"} if profile == "data-platform"
+                                                   else {"neo4j"} if profile == "integration-config" else set())
                 self.assertEqual(set(proc.stdout.split()), expected)
 
     def test_20_each_deployable_stays_healthy_while_the_others_are_stopped(self):
