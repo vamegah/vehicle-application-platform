@@ -5,6 +5,8 @@ spring:
 # Task 1.6: this context wires its own datasource, Flyway run, and health indicator (IntegrationIntelligencePersistence), so it can share
 # a JVM with another context. The URL and the credential come from the environment (AUTORELIANCE_DB_INTEGRATION_URL and
 # AUTORELIANCE_DB_INTEGRATION_PASSWORD; Vault from task 4.4). The role is always `integration`.
+# Task 9.1: Neo4j through AUTORELIANCE_NEO4J_INTEGRATION_URI and AUTORELIANCE_NEO4J_INTEGRATION_PASSWORD (IntegrationGraphConfig); without
+# the URI the context starts with PostgreSQL only and integrationGraph reports UNKNOWN.
 autoreliance:
   db:
     integration:
@@ -18,4 +20,4 @@ management:
     health:
       group:
         integration-intelligence:
-          include: integrationDatabase
+          include: integrationDatabase, integrationGraph

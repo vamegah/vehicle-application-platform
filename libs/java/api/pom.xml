@@ -28,7 +28,14 @@
       <artifactId>tenancy</artifactId>
       <version>0.1.0</version>
       <!-- Also brings spring-vault-core 4.1.2 (CursorKeys.fromVault); not declared twice, so dependency:tree shows no
-           duplicate (task 1.4 item h, scripts/tests/test_vault_dependency_tree.py). -->
+           duplicate (task 1.4 item h, scripts/tests/test_vault_dependency_tree.py). Task 9.1: without the Neo4j driver, which only
+           integration-intelligence keeps (Req 21.3); this library uses no graph code. -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.neo4j.driver</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>tools.jackson.core</groupId>

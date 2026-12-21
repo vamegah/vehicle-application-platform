@@ -97,6 +97,11 @@ class IntegrationConfigPackagingTest {
         assertThat(new JdbcTemplate(configuration).queryForObject("SELECT current_user", String.class)).isEqualTo("configuration");
     }
 
+    /** The tables each context's migrations create, in name order (task 9.1 added the integration domain tables). */
+    static final Map<String, List<String>> TABLES = Map.of(
+            "integration", List.of("firmware_change", "flyway_schema_history", "impact_result", "inbox_event", "integration_risk_score", "outbox"),
+            "configuration", List.of("flyway_schema_history", "inbox_event", "outbox"));
+
     @Test
     void eachContextMigratedOnlyItsOwnSchema() {
         for (var entry : Map.of("integration", integration, "configuration", configuration).entrySet()) {
@@ -106,7 +111,7 @@ class IntegrationConfigPackagingTest {
                     .as("%s Flyway history", schema).isPositive();
             assertThat(jdbc.queryForList("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                     + "WHERE n.nspname = ? AND c.relkind = 'r' ORDER BY 1", String.class, schema))
-                    .containsExactly("flyway_schema_history", "inbox_event", "outbox");
+                    .containsExactlyElementsOf(TABLES.get(schema));
             assertThat(jdbc.queryForObject("SELECT bool_and(c.relforcerowsecurity) FROM pg_class c JOIN pg_namespace n "
                     + "ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relname IN ('outbox', 'inbox_event')", Boolean.class, schema))
                     .isTrue();
