@@ -122,6 +122,35 @@ class TenantGraphTest {
     }
 
     @Test
+    void deleteOutgoingExceptRemovesOnlyThisTenantsOtherRelationshipsAndNeverNodes() {
+        for (UUID t : List.of(A, B)) {
+            TenantCypher q = TenantCypher.forTenant(t, VOCAB);
+            graph.write(q.mergeNode("Vehicle", Map.of("canonicalId", "veh-del"), Map.of()));
+            for (String e : List.of("ecu-keep", "ecu-drop")) {
+                graph.write(q.mergeNode("Ecu", Map.of("canonicalId", e), Map.of()));
+                graph.write(q.mergeRelationship("Vehicle", Map.of("canonicalId", "veh-del"), "HAS_ECU", "Ecu", Map.of("canonicalId", e), Map.of()));
+            }
+        }
+        TenantCypher a = TenantCypher.forTenant(A, VOCAB);
+        List<Record> removed = graph.write(a.deleteOutgoingExcept("Vehicle", Map.of("canonicalId", "veh-del"), "HAS_ECU", "Ecu", "canonicalId",
+                List.of("ecu-keep")));
+        assertThat(removed.get(0).get("removed").asLong()).isEqualTo(1);
+        try (Session s = driver.session()) {
+            assertThat(s.run("MATCH (:Vehicle {tenantId: $t, canonicalId: 'veh-del'})-[:HAS_ECU]->(e) RETURN e.canonicalId AS id ORDER BY id",
+                    Map.of("t", A.toString())).list(r -> r.get("id").asString())).containsExactly("ecu-keep");
+            assertThat(s.run("MATCH (:Vehicle {tenantId: $t, canonicalId: 'veh-del'})-[:HAS_ECU]->(e) RETURN count(e) AS n",
+                    Map.of("t", B.toString())).single().get("n").asLong()).as("tenant B is untouched").isEqualTo(2);
+            assertThat(s.run("MATCH (e:Ecu {tenantId: $t, canonicalId: 'ecu-drop'}) RETURN count(e) AS n", Map.of("t", A.toString()))
+                    .single().get("n").asLong()).as("the node stays").isEqualTo(1);
+        }
+        assertThat(graph.write(a.deleteOutgoingExcept("Vehicle", Map.of("canonicalId", "veh-del"), "HAS_ECU", "Ecu", "canonicalId", List.of()))
+                .get(0).get("removed").asLong()).isEqualTo(1);
+        assertThatThrownBy(() -> a.deleteOutgoingExcept("Vehicle", Map.of("canonicalId", "v"), "OWNS", "Ecu", "canonicalId", List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> a.deleteOutgoingExcept("Vehicle", Map.of("canonicalId", "v"), "HAS_ECU", "Ecu", "x` OR true //", List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test
     void theBuilderRejectsIdentifiersOutsideTheVocabularyAndTenantOverrides() {
         TenantCypher q = TenantCypher.forTenant(A, VOCAB);
         assertThatThrownBy(() -> q.matchNodes("Supplier", Map.of(), 5)).isInstanceOf(IllegalArgumentException.class);
