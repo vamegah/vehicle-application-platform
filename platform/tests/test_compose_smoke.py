@@ -316,6 +316,18 @@ class ComposeSmoke(unittest.TestCase):
                        f"transit/keys/tenant-{TENANT_A}", "kv/data/platform/storage/admin"):
             with self.subTest(path=denied):
                 self.assertEqual(vault_get(denied, token)[0], 403)
+    def test_05e_integration_config_token_reads_only_the_principal_public_keys(self):
+        # Task 9.4 follow-up: the deployable's token reads the Internal_Principal public keys (so its REST routes can verify a
+        # principal) and is denied everything else, including the cursor key, the database credentials, and every tenant path.
+        token = compose("exec", "-T", "integration-config", "cat", "/vault-token/integration-config").stdout.strip()
+        self.assertTrue(token)
+        self.assertEqual(vault_get("transit/keys/internal-principal", token)[0], 200)
+        for path in ("kv/data/platform/api/cursor-signing", "kv/data/platform/postgres/integration",
+                     "kv/data/platform/postgres/integration_relay", "kv/data/platform/postgres/configuration",
+                     f"transit/keys/tenant-{TENANT_A}", f"kv/data/tenants/{TENANT_A}/identity/hmac",
+                     f"kv/data/tenants/{TENANT_A}/storage/layout", "kv/data/platform/storage/admin"):
+            with self.subTest(path=path):
+                self.assertEqual(vault_get(path, token)[0], 403)
     def test_05_storage_settings_and_per_tenant_credentials(self):
         token = self.env["VAULT_DEV_ROOT_TOKEN"]
         settings = vault_get("kv/data/platform/storage/settings", token)[1]["data"]["data"]
