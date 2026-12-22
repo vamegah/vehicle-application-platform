@@ -801,12 +801,13 @@ seed_erp_* and seed_mes_* -- task 7.3a: the FICTIONAL seed source tables of the 
 ### Dependency Graph (Neo4j, `integration-intelligence`)
 
 ```
-(:Ecu|:FirmwareVersion|:CalibrationFile|:Sensor|:CloudService {canonicalId, tenantId, version})
+(:Ecu|:FirmwareVersion|:CalibrationFile|:Sensor|:CloudService|:ConfigurationSnapshot {canonicalId, tenantId, version})
   -[:DEPENDS_ON|:COMMUNICATES_WITH|:CALIBRATED_BY|:INSTALLED_ON]->
 (:Ecu|:FirmwareVersion|:CalibrationFile|:Sensor|:CloudService)
 ```
 
 Every node additionally carries label `Tenant_<tenantId>`. Constraint: `(tenantId, canonicalId)` unique per label.
+Identity-event mapping (task 9.2, decided by the user on 2026-12-21): a `software-artifact` event is a `FirmwareVersion` node (its Canonical_ID) with `-[:INSTALLED_ON]->(:Ecu)` and `-[:CALIBRATED_BY]->(:CalibrationFile)`; the ECU and calibration nodes take a derived Canonical_ID (UUID v5 of tenant, label, and value), so one ECU is one node across artifacts. A `configuration-snapshot` event is a `ConfigurationSnapshot` node with `-[:DEPENDS_ON]->(:FirmwareVersion)` for each listed artifact; a newer version replaces its relationship set. Nothing in the Phase 1 identity events creates `Sensor`, `CloudService`, or `COMMUNICATES_WITH`. Held snapshots live in `integration.identity_pending` (V5) until their artifacts arrive or the attempt limit routes them to `dlt.integration-intelligence-identity`.
 
 ### Integration intelligence (PostgreSQL, `integration` schema)
 

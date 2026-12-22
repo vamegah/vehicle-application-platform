@@ -66,6 +66,18 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- Task 9.2: the idempotent inbox consumer (and with it kafka-clients) for vehicle.identity.resolved (group
+         integration-intelligence-identity), and the outbox library whose producer settings the dead-letter producer uses. -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>outbox</artifactId>
+      <version>0.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>inbox</artifactId>
+      <version>0.1.0</version>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
