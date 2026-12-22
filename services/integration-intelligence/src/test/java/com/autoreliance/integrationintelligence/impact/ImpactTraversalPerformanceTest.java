@@ -32,7 +32,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * 95th percentile, on the Neo4j Testcontainer of the CI environment (the image of platform/docker-compose.yml). Tagged {@value #TAG}; it runs
  * in the normal build so every change is held to the target, and {@code -DexcludedGroups=performance} skips it locally.
  *
- * <p>The graph (one tenant, 10,000 nodes, 17,000 to 20,000 relationships, a fixed seed): 6,000 firmware versions, each INSTALLED_ON one
+ * <p>The graph (one tenant, 10,000 nodes, about 24,000 relationships, a fixed seed): 6,000 firmware versions, each INSTALLED_ON one
  * of 300 ECUs and CALIBRATED_BY one of 1,200 calibration files; 2,000 configuration snapshots, each DEPENDS_ON 3 to 8 firmware versions;
  * 400 sensors, each ECU COMMUNICATES_WITH two sensors and one other ECU; 100 cloud services, each DEPENDS_ON two ECUs. It is written in
  * bulk with tenant-labelled Cypher (test data setup only; the traversal under test reads through the tenant-scoped builder).
