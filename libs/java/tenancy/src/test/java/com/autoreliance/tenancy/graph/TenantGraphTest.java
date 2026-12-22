@@ -157,7 +157,8 @@ class TenantGraphTest {
         assertThat(rows).isNotEmpty().allSatisfy(r -> {
             assertThat(r.get("from").asString()).isEqualTo("ecu-1");
             assertThat(r.get("outgoing").asBoolean()).as("HAS_ECU points at the ECU, so it is incoming here").isFalse();
-            assertThat(r.get("node").asNode().get("tenantId").asString()).isEqualTo(A.toString());
+            assertThat(r.get("labels").asList()).contains("Vehicle", TenantCypher.tenantLabel(A)).doesNotContain(TenantCypher.tenantLabel(B));
+            assertThat(r.get("key").asString()).isEqualTo("veh-1");
         });
         List<Record> out = graph.read(a.expand("Vehicle", "canonicalId", List.of("veh-1"), Set.of("HAS_ECU"), 100));
         assertThat(out).as("the stray edge to tenant B's ECU is not followed").hasSize(1)

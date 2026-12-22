@@ -103,7 +103,8 @@ public final class TenantCypher {
      * One hop from a set of nodes of one label (task 9.4, a level of a breadth-first traversal): every relationship of {@code types}, in
      * either direction, from a node of {@code fromLabel} whose {@code keyProperty} is in {@code from} to a node of this tenant. Matching
      * the start nodes on their label uses the label's {@code (tenantId, canonicalId)} index. Returns {@code from} (the start node's key),
-     * {@code type}, {@code outgoing} (true when the relationship starts at the start node), and {@code node} (the other end).
+     * {@code type}, {@code outgoing} (true when the relationship starts at the start node), {@code labels} (the other end's labels), and
+     * {@code key} (the other end's {@code keyProperty}). Only those values travel, not the node's properties (task 9.8).
      */
     public CypherStatement expand(String fromLabel, String keyProperty, List<String> from, Set<String> types, int limit) {
         if (from == null || from.isEmpty()) {
@@ -119,7 +120,8 @@ public final class TenantCypher {
         params.put("from", values(Map.of("from", from)).get("from"));
         String q = "MATCH (n:" + node(fromLabel) + ") WHERE n.tenantId = $tenantId AND n.`" + k + "` IN $from "
                 + "MATCH (n)-[r:" + rel + "]-(m:`" + tenantLabel + "`) WHERE r.tenantId = $tenantId AND m.tenantId = $tenantId "
-                + "RETURN n.`" + k + "` AS from, type(r) AS type, startNode(r) = n AS outgoing, m AS node LIMIT $limit";
+                + "RETURN n.`" + k + "` AS from, type(r) AS type, startNode(r) = n AS outgoing, labels(m) AS labels, m.`" + k + "` AS key "
+                + "LIMIT $limit";
         params.put("limit", limit(limit));
         return new CypherStatement(q, params);
     }
