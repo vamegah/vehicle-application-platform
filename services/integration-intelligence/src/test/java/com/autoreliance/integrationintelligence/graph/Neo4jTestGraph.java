@@ -8,8 +8,8 @@ import java.util.regex.Pattern;
 import org.testcontainers.neo4j.Neo4jContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** One Neo4j container per test JVM, from the image pinned in platform/docker-compose.yml, with a random admin password. */
-final class Neo4jTestGraph {
+/** Shared with the identity tests (task 9.2). One Neo4j container per test JVM, from the image pinned in platform/docker-compose.yml, with a random admin password. */
+public final class Neo4jTestGraph {
     static final Path REPO = Path.of("").toAbsolutePath().getParent().getParent();
     private static Neo4jContainer container;
     private static String password;
@@ -27,7 +27,7 @@ final class Neo4jTestGraph {
         return m.group(1);
     }
 
-    static synchronized Neo4jContainer shared() throws Exception {
+    public static synchronized Neo4jContainer shared() throws Exception {
         if (container == null) {
             password = UUID.randomUUID().toString();
             container = new Neo4jContainer(DockerImageName.parse(composeImage("neo4j")).asCompatibleSubstituteFor("neo4j")).withAdminPassword(password);
@@ -36,7 +36,7 @@ final class Neo4jTestGraph {
         return container;
     }
 
-    static String password() {
+    public static String password() {
         return password;
     }
 }

@@ -60,6 +60,32 @@ public final class DependencyGraphRepository {
     }
 
     /**
+     * Creates the node or updates it only when {@code version} is higher than the stored {@code version} property (task 9.2, Req 4.4): an
+     * equal or older version changes nothing, so redelivery and reordering leave the state of in-order delivery. Returns whether the node
+     * was written. A single consumer thread owns an entity (partition key {tenantId}:{canonicalId}), so check-then-write is safe here.
+     */
+    public boolean mergeNodeIfNewer(UUID tenant, String label, UUID canonicalId, long version, Map<String, ?> properties) {
+        Optional<GraphNode> stored = find(tenant, label, canonicalId);
+        if (stored.isPresent() && stored.get().properties().get(DependencyGraph.VERSION) instanceof Number n && n.longValue() >= version) {
+            return false;
+        }
+        Map<String, Object> all = new HashMap<>(properties == null ? Map.of() : properties);
+        all.put(DependencyGraph.VERSION, version);
+        mergeNode(tenant, label, canonicalId, all);
+        return true;
+    }
+
+    /**
+     * Removes the outgoing relationships of {@code type} from one node to nodes of {@code toLabel} that are not in {@code keep}; nodes stay.
+     * Returns the number removed.
+     */
+    public long retainRelationships(UUID tenant, String fromLabel, UUID from, String type, String toLabel, Set<UUID> keep) {
+        List<String> ids = keep.stream().map(UUID::toString).sorted().toList();
+        return graph.write(cypher(tenant).deleteOutgoingExcept(fromLabel, key(from), type, toLabel, DependencyGraph.CANONICAL_ID, ids))
+                .get(0).get("removed").asLong();
+    }
+
+    /**
      * Creates or updates a relationship between two nodes of this tenant. Returns false, and writes nothing, when either node does not
      * exist in this tenant (a node of another tenant with the same canonicalId does not count).
      */

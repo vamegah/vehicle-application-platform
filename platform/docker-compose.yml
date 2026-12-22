@@ -592,6 +592,9 @@ services:
       # Task 9.1: integration-intelligence only; configuration-assurance binds no Neo4j setting.
       AUTORELIANCE_NEO4J_INTEGRATION_URI: bolt://neo4j:7687
       AUTORELIANCE_NEO4J_INTEGRATION_PASSWORD: ${NEO4J_PASSWORD:?}
+      # Task 9.2: the identity consumer of integration-intelligence (group integration-intelligence-identity) and its authorized tenants.
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTORELIANCE_INTEGRATION_TENANTS: *seed-tenant-ids
     ports:
       - "127.0.0.1:8102:8080"
     healthcheck:

@@ -83,6 +83,23 @@ public final class TenantCypher {
     }
 
     /**
+     * Deletes the outgoing relationships of {@code type} from one node to nodes of {@code toLabel} whose {@code toKeyProperty} is not in
+     * {@code keep} (task 9.2: a newer version of an entity replaces its relationship set). Only relationships and end nodes of this tenant
+     * match; nodes are never deleted. Returns one row with {@code removed}, the number of relationships deleted.
+     */
+    public CypherStatement deleteOutgoingExcept(String fromLabel, Map<String, ?> fromKey, String type, String toLabel, String toKeyProperty,
+            List<String> keep) {
+        requireNonEmpty(fromKey, "fromKey");
+        Map<String, Object> params = base();
+        String q = "MATCH (a:" + node(fromLabel) + " {tenantId: $tenantId" + inlineMap(fromKey, "a", params) + "})"
+                + "-[r:`" + vocabulary.type(type) + "`]->(b:" + node(toLabel) + ") "
+                + "WHERE r.tenantId = $tenantId AND b.tenantId = $tenantId AND NOT b.`" + key(toKeyProperty) + "` IN $keep "
+                + "DELETE r RETURN count(r) AS removed";
+        params.put("keep", values(Map.of("keep", keep == null ? List.<String>of() : keep)).get("keep"));
+        return new CypherStatement(q, params);
+    }
+
+    /**
      * The neighbourhood of one node, up to {@code maxDepth} hops over {@code types}, as paths whose every node and
      * relationship belongs to this tenant (an edge to another tenant's node is never followed).
      */
