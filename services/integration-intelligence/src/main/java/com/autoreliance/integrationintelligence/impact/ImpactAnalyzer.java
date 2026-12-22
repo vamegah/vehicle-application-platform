@@ -30,8 +30,11 @@ public final class ImpactAnalyzer {
 
     /** The highest configurable maximum depth. */
     public static final int MAX_DEPTH_LIMIT = 10;
-    /** Start nodes per read; with the read limit this bounds one read, and a level is read in as many batches as it needs. */
-    static final int BATCH = 500;
+    /**
+     * Start nodes per read (task 9.8: 2,000, so a level of a 10,000-node graph is a handful of reads). A read that reaches the read limit is
+     * split and read again by the repository, so a large batch never loses rows.
+     */
+    static final int BATCH = 2000;
     static final int READ_LIMIT = TenantCypher.MAX_LIMIT;
 
     static final Map<String, String> ENTITY_TYPES = Map.of(DependencyGraph.ECU, "ecu", DependencyGraph.FIRMWARE_VERSION, "firmware-version",
@@ -138,10 +141,10 @@ public final class ImpactAnalyzer {
             for (int i = 0; i < ids.size(); i += BATCH) {
                 for (Hop hop : graph.expand(tenant, e.getKey(), ids.subList(i, Math.min(ids.size(), i + BATCH)), DependencyGraph.RELATIONSHIP_TYPES,
                         READ_LIMIT)) {
-                    if (hop.to().label() == null) {
+                    if (hop.toLabel() == null) {
                         continue;
                     }
-                    Key node = new Key(hop.to().label(), hop.to().canonicalId());
+                    Key node = new Key(hop.toLabel(), hop.to());
                     if (visited.containsKey(node)) {
                         continue;
                     }
