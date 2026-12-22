@@ -151,6 +151,23 @@ class TenantGraphTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
     @Test
+    void expandFollowsBothDirectionsAndNeverCrossesIntoAnotherTenant() {
+        TenantCypher a = TenantCypher.forTenant(A, VOCAB);
+        List<Record> rows = graph.read(a.expand("Ecu", "canonicalId", List.of("ecu-1"), Set.of("HAS_ECU"), 100));
+        assertThat(rows).isNotEmpty().allSatisfy(r -> {
+            assertThat(r.get("from").asString()).isEqualTo("ecu-1");
+            assertThat(r.get("outgoing").asBoolean()).as("HAS_ECU points at the ECU, so it is incoming here").isFalse();
+            assertThat(r.get("node").asNode().get("tenantId").asString()).isEqualTo(A.toString());
+        });
+        List<Record> out = graph.read(a.expand("Vehicle", "canonicalId", List.of("veh-1"), Set.of("HAS_ECU"), 100));
+        assertThat(out).as("the stray edge to tenant B's ECU is not followed").hasSize(1)
+                .allSatisfy(r -> assertThat(r.get("outgoing").asBoolean()).isTrue());
+        assertThat(a.expand("Ecu", "canonicalId", List.of("x"), Set.of("HAS_ECU"), 5).text()).contains("`Ecu`:`" + TenantCypher.tenantLabel(A) + "`");
+        assertThatThrownBy(() -> a.expand("Ecu", "canonicalId", List.of(), Set.of("HAS_ECU"), 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> a.expand("Ecu", "canonicalId", List.of("x"), Set.of("OWNS"), 5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> a.expand("Ecu", "x` OR true //", List.of("x"), Set.of("HAS_ECU"), 5)).isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test
     void theBuilderRejectsIdentifiersOutsideTheVocabularyAndTenantOverrides() {
         TenantCypher q = TenantCypher.forTenant(A, VOCAB);
         assertThatThrownBy(() -> q.matchNodes("Supplier", Map.of(), 5)).isInstanceOf(IllegalArgumentException.class);

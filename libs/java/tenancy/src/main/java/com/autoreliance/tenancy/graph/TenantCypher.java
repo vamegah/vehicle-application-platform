@@ -100,6 +100,31 @@ public final class TenantCypher {
     }
 
     /**
+     * One hop from a set of nodes of one label (task 9.4, a level of a breadth-first traversal): every relationship of {@code types}, in
+     * either direction, from a node of {@code fromLabel} whose {@code keyProperty} is in {@code from} to a node of this tenant. Matching
+     * the start nodes on their label uses the label's {@code (tenantId, canonicalId)} index. Returns {@code from} (the start node's key),
+     * {@code type}, {@code outgoing} (true when the relationship starts at the start node), and {@code node} (the other end).
+     */
+    public CypherStatement expand(String fromLabel, String keyProperty, List<String> from, Set<String> types, int limit) {
+        if (from == null || from.isEmpty()) {
+            throw new IllegalArgumentException("at least one start node");
+        }
+        if (types == null || types.isEmpty()) {
+            throw new IllegalArgumentException("at least one relationship type");
+        }
+        StringBuilder rel = new StringBuilder();
+        types.stream().sorted().forEach(t -> rel.append(rel.isEmpty() ? "" : "|").append('`').append(vocabulary.type(t)).append('`'));
+        String k = key(keyProperty);
+        Map<String, Object> params = base();
+        params.put("from", values(Map.of("from", from)).get("from"));
+        String q = "MATCH (n:" + node(fromLabel) + ") WHERE n.tenantId = $tenantId AND n.`" + k + "` IN $from "
+                + "MATCH (n)-[r:" + rel + "]-(m:`" + tenantLabel + "`) WHERE r.tenantId = $tenantId AND m.tenantId = $tenantId "
+                + "RETURN n.`" + k + "` AS from, type(r) AS type, startNode(r) = n AS outgoing, m AS node LIMIT $limit";
+        params.put("limit", limit(limit));
+        return new CypherStatement(q, params);
+    }
+
+    /**
      * The neighbourhood of one node, up to {@code maxDepth} hops over {@code types}, as paths whose every node and
      * relationship belongs to this tenant (an edge to another tenant's node is never followed).
      */
