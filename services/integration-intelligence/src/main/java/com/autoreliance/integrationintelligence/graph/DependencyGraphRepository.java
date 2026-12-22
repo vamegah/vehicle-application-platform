@@ -93,6 +93,29 @@ public final class DependencyGraphRepository {
         return !graph.write(cypher(tenant).mergeRelationship(fromLabel, key(from), type, toLabel, key(to), Map.of())).isEmpty();
     }
 
+    /** One relationship reached from a start node: its type, whether it starts at the start node, and the node at its other end. */
+    public record Hop(UUID from, String type, boolean outgoing, GraphNode to) {
+    }
+
+    /**
+     * Every relationship of {@code types}, in either direction, from the nodes of {@code fromLabel} named in {@code from} to nodes of this
+     * tenant (task 9.4, one level of the Impact_Analyzer's traversal). Throws when a read reaches {@code limit} rows, so a level is never cut
+     * short silently; the caller passes smaller batches.
+     */
+    public List<Hop> expand(UUID tenant, String fromLabel, List<UUID> from, Set<String> types, int limit) {
+        List<String> ids = from.stream().map(UUID::toString).toList();
+        List<Record> rows = graph.read(cypher(tenant).expand(fromLabel, DependencyGraph.CANONICAL_ID, ids, types, limit));
+        if (rows.size() >= limit) {
+            throw new IllegalStateException("a traversal level from " + from.size() + " " + fromLabel + " nodes reached the read limit of " + limit);
+        }
+        List<Hop> out = new java.util.ArrayList<>(rows.size());
+        for (Record row : rows) {
+            out.add(new Hop(UUID.fromString(row.get("from").asString()), row.get("type").asString(), row.get("outgoing").asBoolean(),
+                    node(row.get("node").asNode())));
+        }
+        return out;
+    }
+
     /** The nodes reached from one node over {@code types} within {@code maxDepth} hops, each with its fewest hops. */
     public List<Reached> neighborhood(UUID tenant, String label, UUID canonicalId, Set<String> types, int maxDepth, int limit) {
         Map<UUID, Reached> reached = new LinkedHashMap<>();

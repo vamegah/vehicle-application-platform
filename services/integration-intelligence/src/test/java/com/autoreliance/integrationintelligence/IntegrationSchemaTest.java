@@ -91,7 +91,8 @@ class IntegrationSchemaTest {
     }
 
     static void impact(String tenant, UUID change) throws SQLException {
-        inTenant(tenant, "INSERT INTO " + SCHEMA + ".impact_result (id, tenant_id, firmware_change_id, truncated) VALUES (?, ?::uuid, ?, false)",
+        inTenant(tenant, "INSERT INTO " + SCHEMA + ".impact_result (id, tenant_id, firmware_change_id, truncated, max_depth, affected) "
+                + "VALUES (?, ?::uuid, ?, false, 4, '[]'::jsonb)",
                 UUID.randomUUID(), tenant, change);
     }
 
