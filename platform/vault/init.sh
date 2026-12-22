@@ -23,6 +23,7 @@
 #     two PostgreSQL credentials, every tenant's identity key (task 6.2), and the public keys of the Internal_Principal
 #     signer (a read of the transit key returns public keys only, task 6.7a), and the cursor signing key (task 6.7b); the token goes to
 #     $SERVICE_AUTH_DIR/<service> on a shared volume, never to the log
+#   - the integration-config policy and token (task 9.4 follow-up): only the public keys of the Internal_Principal signer
 #   - the storage-provision policy and token (task 7.12b): the token goes to $OPS_AUTH_DIR/storage-provision on a volume of its
 #     own, which only the storage-provision service (compose profile ops) mounts
 set -eu
@@ -147,6 +148,17 @@ EOF
   chmod 0444 "$SERVICE_AUTH_DIR/legacy-integration.tmp"
   mv -f "$SERVICE_AUTH_DIR/legacy-integration.tmp" "$SERVICE_AUTH_DIR/legacy-integration"
   log "wrote the legacy-integration Vault token (policy legacy-integration)"
+  # Task 9.4 follow-up (decided by the user on 2026-12-22): the integration-config deployable (integration-intelligence and
+  # configuration-assurance in one JVM, one token) verifies the Internal_Principal against the public keys of the transit key
+  # internal-principal, and reads nothing else. Its database credentials stay in its environment; the cursor key comes with the list
+  # route of task 9.11. Read only; no signing, no other key, no path of another context.
+  vault policy write integration-config - >/dev/null <<'EOF'
+path "transit/keys/internal-principal" { capabilities = ["read"] }
+EOF
+  vault token create -orphan -policy=integration-config -period=768h -display-name=integration-config -field=token > "$SERVICE_AUTH_DIR/integration-config.tmp"
+  chmod 0444 "$SERVICE_AUTH_DIR/integration-config.tmp"
+  mv -f "$SERVICE_AUTH_DIR/integration-config.tmp" "$SERVICE_AUTH_DIR/integration-config"
+  log "wrote the integration-config Vault token (policy integration-config)"
 fi
 if [ -n "${OPS_AUTH_DIR:-}" ] && [ -d "$OPS_AUTH_DIR" ]; then
   # Task 7.12b: the operator command storage-provision reads the storage admin credential, the backend settings, and the tenant's

@@ -277,6 +277,20 @@ class Services(unittest.TestCase):
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn("AUTORELIANCE_ENV: dev\n", block)
+    def test_integration_config_reads_vault_with_its_own_token_and_only_the_principal_public_keys(self):
+        # Task 9.4 follow-up: one token for the deployable; its policy reads the Internal_Principal public keys and nothing else (no
+        # signing, no cursor key yet, no database or tenant path). Its relay publishes as integration_relay.
+        block = self.svc["integration-config"]
+        self.assertIn("VAULT_ADDR: http://vault:8200\n", block)
+        self.assertIn("AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/integration-config\n", block)
+        self.assertIn("- vault-tokens:/vault-token:ro", block)
+        self.assertIn("AUTORELIANCE_DB_INTEGRATION_RELAY_PASSWORD: ${PG_INTEGRATION_RELAY_PASSWORD:?}", block)
+        policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write integration-config -", 1)[1].split("EOF", 2)[1]
+        self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \[([^\]]+)\] \}', policy),
+                         [("transit/keys/internal-principal", '"read"')])
+        self.assertNotIn("transit/sign", policy)
+        self.assertNotRegex(policy, r"create|update|delete|list|sudo")
+        self.assertIn('> "$SERVICE_AUTH_DIR/integration-config.tmp"', VAULT_INIT.read_text(encoding="utf-8"))
     def test_legacy_integration_does_not_publish_the_admin_cache_port_and_its_image_carries_the_registry(self):
         # Task 7.17: the layout cache endpoint is served on the internal admin-cache port 8081 only; compose never publishes it, and
         # the image carries the layout cache registry the adapter checks its process against.
@@ -314,7 +328,7 @@ class Services(unittest.TestCase):
         self.assertNotRegex(policy, r"delete|list|sudo|patch")
         self.assertIn('ensure_kv platform/storage/admin backend="garage" adminUrl="http://garage:3903" adminToken="${GARAGE_ADMIN_TOKEN}"', text)
         # No service policy can read the admin credential.
-        for service in ("data-readiness", "legacy-integration"):
+        for service in ("data-readiness", "legacy-integration", "integration-config"):
             with self.subTest(service=service):
                 service_policy = text.split(f"vault policy write {service} -", 1)[1].split("EOF", 2)[1]
                 self.assertNotIn("storage/admin", service_policy)
