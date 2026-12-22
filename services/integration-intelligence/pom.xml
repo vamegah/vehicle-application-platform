@@ -66,6 +66,12 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- Task 9.4: the shared API library (envelope, RFC 9457 problems) for the firmware change routes. -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>api</artifactId>
+      <version>0.1.0</version>
+    </dependency>
     <!-- Task 9.2: the idempotent inbox consumer (and with it kafka-clients) for vehicle.identity.resolved (group
          integration-intelligence-identity), and the outbox library whose producer settings the dead-letter producer uses. -->
     <dependency>

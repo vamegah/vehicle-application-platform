@@ -595,6 +595,8 @@ services:
       # Task 9.2: the identity consumer of integration-intelligence (group integration-intelligence-identity) and its authorized tenants.
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AUTORELIANCE_INTEGRATION_TENANTS: *seed-tenant-ids
+      # Task 9.4: the outbox relay of integration-intelligence publishes as the integration_relay role.
+      AUTORELIANCE_DB_INTEGRATION_RELAY_PASSWORD: ${PG_INTEGRATION_RELAY_PASSWORD:?}
     ports:
       - "127.0.0.1:8102:8080"
     healthcheck:
