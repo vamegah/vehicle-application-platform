@@ -497,9 +497,10 @@ Repository conventions used by every task (from `structure.md`, `api-standards.m
     - **Validates: Requirements 5.8**
     - Delivered as `ImpactIdempotencePropertyTest` (jqwik 1.10.2, 100 tries, Neo4j Testcontainer) over the real 9.4 Impact_Analyzer. A scenario is a random graph of firmware versions, ECUs, calibration files, configuration snapshots, sensors, and cloud services over all four relationship types, a maximum depth from 1 to 5, and a changed artifact (sometimes one not in the graph). Two traversals in succession must give identical results (entities, depths, paths, truncation, and stored JSON); the same graph written into a second tenant in a shuffled order must give the identical result too, so the answer does not depend on Neo4j row order. A non-vacuity example checks that the generator produces transitive impact, truncation, and an unknown artifact. Not run on the authoring machine (no Docker); it runs in CI.
 
-  - [ ] 9.6 Write property test for impact on a missing artifact
+  - [x] 9.6 Write property test for impact on a missing artifact
     - **Property 10: Impact on a missing artifact is a no-op**
     - **Validates: Requirements 5.7**
+    - Delivered as `MissingArtifactPropertyTest` (jqwik 1.10.2, 100 tries, PostgreSQL and Neo4j Testcontainers) over the real 9.4 code: the submission handler `FirmwareChangeApi` called with a verified principal, and the `ImpactProjection` handler run as the inbox consumer runs it. A scenario is a random graph of one tenant and an artifact that is not one of its firmware versions: a fresh ID, the ID of one of its own ECU, calibration, or snapshot nodes, or a firmware version that exists only in another tenant. For each: the analyzer reports not found; a submission is a 404 with no change row and no event; a committed event marks the change `artifact-not-found` with no impact result and no `dependency.impact.computed`, also on redelivery; the graph's node and relationship counts are unchanged. A non-vacuity example checks every kind is generated and that the same setup publishes one impact for an artifact that exists. Not run on the authoring machine (no Docker); it runs in CI.
 
   - [ ] 9.7 Write property test for truncation reporting
     - **Property 11: Truncation is reported when the depth limit is reached**
