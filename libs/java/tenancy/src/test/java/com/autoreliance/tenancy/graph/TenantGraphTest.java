@@ -169,6 +169,16 @@ class TenantGraphTest {
         assertThatThrownBy(() -> a.expand("Ecu", "x` OR true //", List.of("x"), Set.of("HAS_ECU"), 5)).isInstanceOf(IllegalArgumentException.class);
     }
     @Test
+    void matchNodesInReadsOnlyThisTenantsNodesOfTheLabel() {
+        List<Record> a = graph.read(TenantCypher.forTenant(A, VOCAB).matchNodesIn("Ecu", "canonicalId", List.of("ecu-1", "missing"), 10));
+        assertThat(a).singleElement().satisfies(r -> assertThat(r.get("n").asNode().get("tenantId").asString()).isEqualTo(A.toString()));
+        assertThat(graph.read(TenantCypher.forTenant(A, VOCAB).matchNodesIn("Vehicle", "canonicalId", List.of("ecu-1"), 10))).isEmpty();
+        assertThatThrownBy(() -> TenantCypher.forTenant(A, VOCAB).matchNodesIn("Ecu", "canonicalId", List.of(), 10))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> TenantCypher.forTenant(A, VOCAB).matchNodesIn("Ecu", "tenantId", List.of("x"), 10))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test
     void theBuilderRejectsIdentifiersOutsideTheVocabularyAndTenantOverrides() {
         TenantCypher q = TenantCypher.forTenant(A, VOCAB);
         assertThatThrownBy(() -> q.matchNodes("Supplier", Map.of(), 5)).isInstanceOf(IllegalArgumentException.class);

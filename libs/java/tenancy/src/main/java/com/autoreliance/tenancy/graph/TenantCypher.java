@@ -60,6 +60,21 @@ public final class TenantCypher {
         return new CypherStatement(q.toString(), params);
     }
 
+    /**
+     * The nodes of one label whose {@code keyProperty} is one of {@code values} (task 9.11a, a batched read of nodes found by a traversal):
+     * {@code MATCH (n:Label:Tenant_x) WHERE n.tenantId = $tenantId AND n.k IN $values RETURN n LIMIT $limit}.
+     */
+    public CypherStatement matchNodesIn(String label, String keyProperty, List<String> values, int limit) {
+        if (values == null || values.isEmpty()) {
+            throw new IllegalArgumentException("at least one value");
+        }
+        Map<String, Object> params = base();
+        params.put("values", values(Map.of("values", values)).get("values"));
+        params.put("limit", limit(limit));
+        return new CypherStatement("MATCH (n:" + node(label) + ") WHERE n.tenantId = $tenantId AND n.`" + key(keyProperty) + "` IN $values RETURN n LIMIT $limit",
+                params);
+    }
+
     /** Creates or updates one node identified by {@code key} (never by tenantId alone). */
     public CypherStatement mergeNode(String label, Map<String, ?> key, Map<String, ?> properties) {
         requireNonEmpty(key, "key");
