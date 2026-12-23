@@ -98,7 +98,8 @@ class IntegrationSchemaTest {
 
     static void score(String tenant, UUID change, String score, String confidence, String citations) throws SQLException {
         inTenant(tenant, "INSERT INTO " + SCHEMA + ".integration_risk_score (id, tenant_id, firmware_change_id, score, confidence, model_version, "
-                + "factors, citations) VALUES (?, ?::uuid, ?, ?::numeric, ?::numeric, 'risk-v1', '[]'::jsonb, ?::jsonb)",
+                + "factors, citations, artifact_canonical_id, computed_at) VALUES (?, ?::uuid, ?, ?::numeric, ?::numeric, 'risk-v1', '[]'::jsonb, ?::jsonb, "
+                + "gen_random_uuid(), now())",
                 UUID.randomUUID(), tenant, change, score, confidence, citations);
     }
 
@@ -151,11 +152,12 @@ class IntegrationSchemaTest {
 
     @Test
     void aScoreOutOfRangeOrWithoutCitationsIsRefused() throws SQLException {
-        UUID aChange = change(A);
-        score(A, aChange, "0", "0", "[\"e\"]");
-        score(A, aChange, "100", "1", "[\"e\"]");
+        // One score per change (V7), so each insert uses its own change.
+        score(A, change(A), "0", "0", "[\"e\"]");
+        score(A, change(A), "100", "1", "[\"e\"]");
         for (String[] bad : new String[][] {{"100.01", "0.5", "[\"e\"]"}, {"-1", "0.5", "[\"e\"]"}, {"50", "1.001", "[\"e\"]"},
                 {"50", "-0.1", "[\"e\"]"}, {"50", "0.5", "[]"}, {"50", "0.5", "{}"}, {"50", "0.5", "\"e\""}}) {
+            UUID aChange = change(A);
             assertThatThrownBy(() -> score(A, aChange, bad[0], bad[1], bad[2])).as("%s %s %s", (Object[]) bad)
                     .isInstanceOf(SQLException.class).hasMessageContaining("check constraint");
         }

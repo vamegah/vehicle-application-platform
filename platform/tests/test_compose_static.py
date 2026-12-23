@@ -291,6 +291,18 @@ class Services(unittest.TestCase):
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn('> "$SERVICE_AUTH_DIR/integration-config.tmp"', VAULT_INIT.read_text(encoding="utf-8"))
+    def test_integration_config_loads_the_fictional_defect_history_from_a_read_only_mount(self):
+        # Task 9.9: the Risk_Predictor's FICTIONAL defect history is a dev-only seed: compose mounts it read-only into integration-config
+        # and names the file; no other service mounts it, and the file is labelled fictional.
+        block = self.svc["integration-config"]
+        self.assertIn("- ./fixtures/defect-history:/defect-history:ro\n", block)
+        self.assertIn("AUTORELIANCE_INTEGRATION_DEFECT_HISTORY_SEED_FILE: /defect-history/defect-history.fictional.csv\n", block)
+        for name, other in self.svc.items():
+            if name != "integration-config":
+                self.assertNotIn("fixtures/defect-history", other, f"{name} mounts the defect history fixture")
+        seed = (PLATFORM / "fixtures" / "defect-history" / "defect-history.fictional.csv").read_text(encoding="utf-8")
+        self.assertIn("ALL DATA IS FICTIONAL", seed)
+        self.assertIn("tenant_id,entity_type,name,defect_count,source_ref\n", seed)
     def test_legacy_integration_does_not_publish_the_admin_cache_port_and_its_image_carries_the_registry(self):
         # Task 7.17: the layout cache endpoint is served on the internal admin-cache port 8081 only; compose never publishes it, and
         # the image carries the layout cache registry the adapter checks its process against.

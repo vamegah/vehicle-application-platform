@@ -31,7 +31,7 @@ class HealthSmokeTest {
     static final String SCHEMA = "integration";
     // Task 9.1: plus the domain tables of V4.
     static final List<String> BASELINE_TABLES = List.of("outbox", "inbox_event", "firmware_change", "impact_result", "integration_risk_score",
-            "identity_pending");
+            "identity_pending", "defect_history");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
