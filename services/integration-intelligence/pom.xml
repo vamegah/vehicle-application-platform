@@ -66,6 +66,17 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- Task 9.11b: the graph facts contract (generated classes, GraphFactsClient) and the network gRPC server (grpc-netty-shaded,
+         Boot-managed through grpc-bom, ledger row). -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>graph-facts-client</artifactId>
+      <version>0.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-netty-shaded</artifactId>
+    </dependency>
     <!-- Task 9.4: the shared API library (envelope, RFC 9457 problems) for the firmware change routes. -->
     <dependency>
       <groupId>com.autoreliance</groupId>
