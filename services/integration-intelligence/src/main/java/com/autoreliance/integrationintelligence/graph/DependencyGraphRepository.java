@@ -136,6 +136,19 @@ public final class DependencyGraphRepository {
         }
     }
 
+    /** The tenant's nodes of one label among {@code ids}, by Canonical_ID; ids that match no node are absent (task 9.11a). */
+    public Map<UUID, GraphNode> findAll(UUID tenant, String label, List<UUID> ids) {
+        Map<UUID, GraphNode> out = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i += 2_000) {
+            List<String> batch = ids.subList(i, Math.min(ids.size(), i + 2_000)).stream().map(UUID::toString).toList();
+            for (Record row : graph.read(cypher(tenant).matchNodesIn(label, DependencyGraph.CANONICAL_ID, batch, TenantCypher.MAX_LIMIT))) {
+                GraphNode n = node(row.get("n").asNode());
+                out.put(n.canonicalId(), n);
+            }
+        }
+        return out;
+    }
+
     /** The nodes reached from one node over {@code types} within {@code maxDepth} hops, each with its fewest hops. */
     public List<Reached> neighborhood(UUID tenant, String label, UUID canonicalId, Set<String> types, int maxDepth, int limit) {
         Map<UUID, Reached> reached = new LinkedHashMap<>();

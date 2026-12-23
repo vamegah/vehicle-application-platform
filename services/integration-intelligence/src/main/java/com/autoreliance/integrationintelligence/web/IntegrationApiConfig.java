@@ -1,6 +1,11 @@
 package com.autoreliance.integrationintelligence.web;
 
+import com.autoreliance.api.CursorCodec;
+import com.autoreliance.api.CursorKeys;
 import com.autoreliance.integrationintelligence.IntegrationIntelligencePersistence;
+import com.autoreliance.integrationintelligence.facts.GraphFactsReader;
+import com.autoreliance.integrationintelligence.graph.DependencyGraphRepository;
+import com.autoreliance.integrationintelligence.graph.IntegrationGraphConfig;
 import com.autoreliance.tenancy.PrincipalFilter;
 import com.autoreliance.tenancy.PrincipalVerifier;
 import com.autoreliance.tenancy.PublicKeySource;
@@ -10,6 +15,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,6 +51,7 @@ public class IntegrationApiConfig {
     public static final String BASE = "/api/v1/integration-intelligence";
     public static final String HEALTH_PATH = BASE + "/health";
     public static final String VERIFIER = "integrationPrincipalVerifier";
+    public static final String CURSORS = "integrationCursorCodec";
 
     @Bean
     public RejectionAudit integrationRejectionAudit(@Qualifier(IntegrationIntelligencePersistence.DATA_SOURCE) DataSource dataSource) {
@@ -61,6 +69,27 @@ public class IntegrationApiConfig {
             return VaultTransitPublicKeys.internalPrincipal(vault);
         });
         return new PrincipalVerifier(source);
+    }
+
+    /**
+     * The list cursors' codec (task 9.11a): signed with the keys at {@code kv/platform/api/cursor-signing}, read once through the deployable's
+     * token. Without Vault no principal verifies, so no cursor is ever issued or read; an ephemeral key keeps the bean well-defined.
+     */
+    @Bean(name = CURSORS)
+    public CursorCodec integrationCursorCodec(Environment env) {
+        VaultTemplate vault = vault(env);
+        if (vault != null) {
+            return CursorKeys.fromVault(vault);
+        }
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        return new CursorCodec(Map.of("ephemeral", key), "ephemeral", CursorCodec.DEFAULT_TTL, Clock.systemUTC());
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = IntegrationGraphConfig.PREFIX + ".uri")
+    public GraphFactsReader graphFactsReader(DependencyGraphRepository graph) {
+        return new GraphFactsReader(graph);
     }
 
     @Bean

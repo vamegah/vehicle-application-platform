@@ -88,6 +88,42 @@ public final class FirmwareChanges {
         }
     }
 
+    /**
+     * The tenant's changes newest first (created_at, then id, both descending; task 9.11a), optionally of one artifact, after the keyset
+     * position {@code (afterAt, afterId)} when given, at most {@code limit} rows.
+     */
+    public static List<Change> list(Connection c, UUID tenant, UUID artifact, Instant afterAt, UUID afterId, int limit) throws SQLException {
+        StringBuilder sql = new StringBuilder("SELECT id, artifact_canonical_id, previous_version, new_version, origin, created_at, commit_id, "
+                + "firmware_build_id, impact_status FROM " + SCHEMA + ".firmware_change WHERE tenant_id = ?");
+        if (artifact != null) {
+            sql.append(" AND artifact_canonical_id = ?");
+        }
+        if (afterAt != null) {
+            sql.append(" AND (created_at, id) < (?, ?)");
+        }
+        sql.append(" ORDER BY created_at DESC, id DESC LIMIT ?");
+        try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
+            int i = 1;
+            ps.setObject(i++, tenant);
+            if (artifact != null) {
+                ps.setObject(i++, artifact);
+            }
+            if (afterAt != null) {
+                ps.setTimestamp(i++, Timestamp.from(afterAt));
+                ps.setObject(i++, afterId);
+            }
+            ps.setInt(i, limit);
+            List<Change> out = new java.util.ArrayList<>();
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Change(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getString(5),
+                            rs.getTimestamp(6).toInstant(), rs.getString(7), rs.getString(8), rs.getString(9)));
+                }
+            }
+            return out;
+        }
+    }
+
     public static void setImpactStatus(Connection c, UUID tenant, UUID id, String status) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".firmware_change SET impact_status = ? WHERE tenant_id = ? AND id = ?")) {
             ps.setString(1, status);

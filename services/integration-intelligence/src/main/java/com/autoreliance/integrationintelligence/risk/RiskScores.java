@@ -96,6 +96,54 @@ public final class RiskScores {
         }
     }
 
+    /** The statement every AI-generated output carries (contracts/openapi/common/components.yaml DecisionSupportStatement, Req 11.6). */
+    public static final String DECISION_SUPPORT_STATEMENT = "Decision support only. AutoReliance AI does not certify any vehicle, component, or "
+            + "software; release decisions remain with authorized people.";
+
+    /**
+     * The contract's IntegrationRiskScore of a change (task 9.11a), or empty when it has not been scored: the AI output labels, the score,
+     * and each factor with its weight, its contribution (null when unavailable), and its supporting entities as citations.
+     */
+    public static Optional<ObjectNode> findJson(Connection c, UUID tenant, UUID firmwareChangeId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT firmware_change_id, artifact_canonical_id, score, confidence, model_version, factors::text, "
+                + "citations::text, computed_at FROM " + SCHEMA + ".integration_risk_score WHERE tenant_id = ? AND firmware_change_id = ?")) {
+            ps.setObject(1, tenant);
+            ps.setObject(2, firmwareChangeId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return Optional.empty();
+                }
+                ObjectNode o = JSON.createObjectNode();
+                o.put("aiGenerated", true);
+                o.put("estimate", true);
+                o.put("requiresHumanReview", true);
+                o.set("citations", JSON.readTree(rs.getString(7)));
+                o.put("decisionSupportStatement", DECISION_SUPPORT_STATEMENT);
+                o.put("firmwareChangeId", rs.getObject(1, UUID.class).toString());
+                o.put("artifactCanonicalId", rs.getObject(2, UUID.class).toString());
+                o.put("score", rs.getBigDecimal(3).doubleValue());
+                o.put("confidence", rs.getBigDecimal(4).doubleValue());
+                o.put("modelVersion", rs.getString(5));
+                ArrayNode factors = o.putArray("factors");
+                for (tools.jackson.databind.JsonNode f : JSON.readTree(rs.getString(6))) {
+                    ObjectNode out = factors.addObject();
+                    out.put("name", f.get("name").asString());
+                    out.put("weight", f.get("weight").asDouble());
+                    if (f.has("contribution")) {
+                        out.put("contribution", f.get("contribution").asDouble());
+                    } else {
+                        out.putNull("contribution");
+                    }
+                    out.put("available", f.get("available").asBoolean());
+                    ArrayNode cited = out.putArray("citations");
+                    f.get("supportingIds").forEach(id -> cited.addObject().put("type", "graph-entity").put("id", id.asString()));
+                }
+                o.put("computedAt", RFC3339_MILLIS.format(rs.getTimestamp(8).toInstant()));
+                return Optional.of(o);
+            }
+        }
+    }
+
     /** {@code integration.risk.scored} for a stored score (Req 6.6); the key is {tenantId}:{artifactCanonicalId}. */
     public static ObjectNode scoredEvent(UUID tenant, UUID firmwareChangeId, UUID artifact, Score score, Instant computedAt) {
         ObjectNode payload = JSON.createObjectNode();
