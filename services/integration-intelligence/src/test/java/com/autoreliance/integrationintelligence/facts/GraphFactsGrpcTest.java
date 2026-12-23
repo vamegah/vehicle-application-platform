@@ -160,8 +160,18 @@ class GraphFactsGrpcTest {
         assertThat(rest.get("graphVersion").asLong()).isEqualTo(facts.getGraphVersion());
         assertThat(rest.get("truncated").asBoolean()).isEqualTo(facts.getTruncated());
         List<String> restNodes = new ArrayList<>();
-        rest.get("nodes").forEach(n -> restNodes.add(n.get("canonicalId").asString() + " " + n.get("nodeType").asString() + " " + n.get("entityVersion").asLong()
-                + " " + n.get("attributes")));
+        rest.get("nodes").forEach(n -> {
+            Map<String, String> restAttributes = new java.util.HashMap<>();
+            n.get("attributes").properties().forEach(e -> restAttributes.put(e.getKey(), e.getValue().asString()));
+            restNodes.add(n.get("canonicalId").asString() + " " + n.get("nodeType").asString() + " " + n.get("entityVersion").asLong() + " "
+                    + attributes(restAttributes));
+        });
+        // The reader lists attributes sorted by key, so the REST response's order is fixed too.
+        rest.get("nodes").forEach(n -> {
+            List<String> keys = new ArrayList<>();
+            n.get("attributes").properties().forEach(e -> keys.add(e.getKey()));
+            assertThat(keys).as("attribute order of %s", n.get("canonicalId")).isSorted();
+        });
         List<String> grpcNodes = facts.getNodesList().stream().map(n -> n.getCanonicalId() + " " + restType(n.getNodeType()) + " " + n.getEntityVersion()
                 + " " + attributes(n.getAttributesMap())).toList();
         assertThat(grpcNodes).containsExactlyElementsOf(restNodes);
