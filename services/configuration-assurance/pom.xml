@@ -53,6 +53,23 @@
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <!-- Task 10.2: the inbox consumer (vehicle.identity.resolved, dependency.impact.computed), the outbox and its relay
+         (config.validation.completed), and the graph facts contract (GraphFactsClient; the real binding is task 10.6). No Neo4j. -->
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>inbox</artifactId>
+      <version>0.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>outbox</artifactId>
+      <version>0.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>com.autoreliance</groupId>
+      <artifactId>graph-facts-client</artifactId>
+      <version>0.1.0</version>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
