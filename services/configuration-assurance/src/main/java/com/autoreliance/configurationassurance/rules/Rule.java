@@ -14,8 +14,8 @@ import java.util.stream.Collectors;
 /**
  * One validation rule of the Config_Rule_Engine (task 10.2, Req 7.2, 7.3, 7.5, 7.7): a pure, deterministic function of a {@link RuleInput}.
  * Each rule collects the entities that definitely fail and the data it needs but does not have. The outcome is the same for every rule:
- * {@code fail} when any entity fails (with the offending entities), otherwise {@code not-evaluable} when anything needed is missing (with
- * the missing data), otherwise {@code pass}. So missing data never yields a pass. Without graph facts every rule is not-evaluable, naming
+ * {@code fail} when any entity fails (with the offending entities and any missing data), otherwise {@code not-evaluable} when anything
+ * needed is missing (with the missing data), otherwise {@code pass}. So missing data never yields a pass and is always recorded. Without graph facts every rule is not-evaluable, naming
  * the reason. Outputs are sorted, so the same input gives the same outcome.
  */
 public abstract class Rule {
@@ -67,7 +67,8 @@ public abstract class Rule {
 
         Outcome outcome() {
             if (!offending.isEmpty()) {
-                return new Outcome(FAIL, List.copyOf(offending), List.of());
+                // Task 10.4 (decided by the user on 2026-12-24): a definite failure wins, and the missing data is still recorded (Req 7.5).
+                return new Outcome(FAIL, List.copyOf(offending), List.copyOf(missing));
             }
             if (!missing.isEmpty()) {
                 return new Outcome(NOT_EVALUABLE, List.of(), List.copyOf(missing));

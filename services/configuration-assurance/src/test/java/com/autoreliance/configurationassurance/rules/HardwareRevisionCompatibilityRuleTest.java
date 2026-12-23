@@ -52,7 +52,10 @@ class HardwareRevisionCompatibilityRuleTest {
         UUID ecu = f.node(NodeType.NODE_TYPE_ECU, Map.of("hardwareRevision", "C1"));
         UUID fw = f.artifact(Map.of("supportedHardwareRevisions", "B1"));
         f.installedOn(fw, ecu);
-        f.artifact(Map.of());
-        assertThat(rule.evaluate(f.input()).status()).isEqualTo(Rule.FAIL);
+        UUID bare = f.artifact(Map.of());
+        Rule.Outcome o = rule.evaluate(f.input());
+        assertThat(o.status()).isEqualTo(Rule.FAIL);
+        assertThat(o.offending()).containsExactlyInAnyOrder(fw, ecu);
+        assertThat(o.missing()).as("the other artifact's gap is still recorded (task 10.4)").contains("software-artifact:" + bare + ".supportedHardwareRevisions");
     }
 }
