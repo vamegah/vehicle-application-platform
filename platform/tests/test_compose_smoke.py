@@ -316,13 +316,15 @@ class ComposeSmoke(unittest.TestCase):
                        f"transit/keys/tenant-{TENANT_A}", "kv/data/platform/storage/admin"):
             with self.subTest(path=denied):
                 self.assertEqual(vault_get(denied, token)[0], 403)
-    def test_05e_integration_config_token_reads_only_the_principal_public_keys(self):
+    def test_05e_integration_config_token_reads_only_its_own_paths(self):
         # Task 9.4 follow-up: the deployable's token reads the Internal_Principal public keys (so its REST routes can verify a
-        # principal) and is denied everything else, including the cursor key, the database credentials, and every tenant path.
+        # principal) and, since task 9.11a, the cursor key; it is denied everything else, including the database credentials and every tenant path.
         token = compose("exec", "-T", "integration-config", "cat", "/vault-token/integration-config").stdout.strip()
         self.assertTrue(token)
         self.assertEqual(vault_get("transit/keys/internal-principal", token)[0], 200)
-        for path in ("kv/data/platform/api/cursor-signing", "kv/data/platform/postgres/integration",
+        # Task 9.11a: the cursor key of the paginated firmware change list.
+        self.assertEqual(vault_get("kv/data/platform/api/cursor-signing", token)[0], 200)
+        for path in ("kv/data/platform/postgres/integration",
                      "kv/data/platform/postgres/integration_relay", "kv/data/platform/postgres/configuration",
                      f"transit/keys/tenant-{TENANT_A}", f"kv/data/tenants/{TENANT_A}/identity/hmac",
                      f"kv/data/tenants/{TENANT_A}/storage/layout", "kv/data/platform/storage/admin"):

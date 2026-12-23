@@ -286,8 +286,9 @@ class Services(unittest.TestCase):
         self.assertIn("- vault-tokens:/vault-token:ro", block)
         self.assertIn("AUTORELIANCE_DB_INTEGRATION_RELAY_PASSWORD: ${PG_INTEGRATION_RELAY_PASSWORD:?}", block)
         policy = VAULT_INIT.read_text(encoding="utf-8").split("vault policy write integration-config -", 1)[1].split("EOF", 2)[1]
+        # Task 9.11a: plus the cursor key of the paginated firmware change list.
         self.assertEqual(re.findall(r'path "([^"]+)" \{ capabilities = \[([^\]]+)\] \}', policy),
-                         [("transit/keys/internal-principal", '"read"')])
+                         [("transit/keys/internal-principal", '"read"'), ("kv/data/platform/api/cursor-signing", '"read"')])
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn('> "$SERVICE_AUTH_DIR/integration-config.tmp"', VAULT_INIT.read_text(encoding="utf-8"))
