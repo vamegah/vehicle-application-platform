@@ -1,0 +1,10 @@
+# FICTIONAL defect history of local development (task 9.9). ALL DATA IS FICTIONAL: no row describes a real automaker, ECU, calibration,
+# or defect. Loaded at startup by integration-intelligence's DefectHistorySeeder, only in docker compose (mounted read-only); no other
+# environment and no migration loads it. The names are the ECUs and calibrations of the seed MES work orders of the two seed tenants
+# (legacy-integration V4__seed_source_tables.sql), so the rows match the Dependency_Graph's nodes for them.
+tenant_id,entity_type,name,defect_count,source_ref
+0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d,ecu,FICT-ECU-A-BCM,4,FICT-DEFECT-LOG-A-01
+0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d,ecu,FICT-ECU-A-GW,1,FICT-DEFECT-LOG-A-02
+0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d,calibration-file,FICT-CAL-A-BCM-7,2,FICT-DEFECT-LOG-A-03
+7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910,ecu,FICT-ECU-B-BCM,2,FICT-DEFECT-LOG-B-01
+7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910,calibration-file,FICT-CAL-B-GW-2,3,FICT-DEFECT-LOG-B-02

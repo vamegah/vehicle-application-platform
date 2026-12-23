@@ -97,9 +97,9 @@ class IntegrationConfigPackagingTest {
         assertThat(new JdbcTemplate(configuration).queryForObject("SELECT current_user", String.class)).isEqualTo("configuration");
     }
 
-    /** The tables each context's migrations create, in name order (task 9.1 added the integration domain tables, task 9.2 identity_pending). */
+    /** The tables each context's migrations create, in name order (task 9.1 added the integration domain tables, task 9.2 identity_pending, task 9.9 defect_history). */
     static final Map<String, List<String>> TABLES = Map.of(
-            "integration", List.of("firmware_change", "flyway_schema_history", "identity_pending", "impact_result", "inbox_event", "integration_risk_score",
+            "integration", List.of("defect_history", "firmware_change", "flyway_schema_history", "identity_pending", "impact_result", "inbox_event", "integration_risk_score",
                     "outbox"),
             "configuration", List.of("flyway_schema_history", "inbox_event", "outbox"));
 

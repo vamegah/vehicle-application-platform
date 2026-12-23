@@ -600,8 +600,11 @@ services:
       # Task 9.4 follow-up: the deployable's own Vault token (policy integration-config: the Internal_Principal public keys only).
       VAULT_ADDR: http://vault:8200
       AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/integration-config
+      # Task 9.9: the FICTIONAL defect history of the Risk_Predictor, loaded at startup in local development only (read-only mount).
+      AUTORELIANCE_INTEGRATION_DEFECT_HISTORY_SEED_FILE: /defect-history/defect-history.fictional.csv
     volumes:
       - vault-tokens:/vault-token:ro
+      - ./fixtures/defect-history:/defect-history:ro
     ports:
       - "127.0.0.1:8102:8080"
     healthcheck:
