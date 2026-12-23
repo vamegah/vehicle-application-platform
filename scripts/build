@@ -36,6 +36,7 @@ JAVA_MODULES = (
     "libs/java/tenancy",
     "libs/java/observability",
     "libs/java/api",
+    "libs/java/graph-facts-client",
     "services/legacy-integration",
     "services/integration-intelligence",
     "services/configuration-assurance",
