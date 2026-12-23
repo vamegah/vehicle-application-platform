@@ -179,7 +179,8 @@ public final class GraphFactsReader {
         } else {
             put(out, "name", properties.get("name"));
         }
-        return Map.copyOf(out);
+        // Sorted by key, so a response lists the attributes in the same order on every read (Map.copyOf's order changes between JVMs).
+        return java.util.Collections.unmodifiableMap(out);
     }
 
     private static void put(Map<String, String> out, String key, Object value) {
