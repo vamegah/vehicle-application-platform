@@ -101,7 +101,8 @@ class IntegrationConfigPackagingTest {
     static final Map<String, List<String>> TABLES = Map.of(
             "integration", List.of("defect_history", "firmware_change", "flyway_schema_history", "identity_pending", "impact_result", "inbox_event", "integration_risk_score",
                     "outbox"),
-            "configuration", List.of("config_validation_result", "config_validation_rule_result", "configuration_risk_score", "flyway_schema_history",
+            "configuration", List.of("config_validation_result", "config_validation_rule_result", "configuration_risk_score", "configuration_snapshot",
+                    "flyway_schema_history",
                     "inbox_event", "outbox", "rule_set"));
 
     @Test

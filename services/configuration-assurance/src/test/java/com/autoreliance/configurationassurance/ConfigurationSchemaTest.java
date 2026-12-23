@@ -27,7 +27,8 @@ import org.junit.jupiter.api.Test;
 class ConfigurationSchemaTest {
 
     static final String SCHEMA = ConfigurationAssurancePersistence.SCHEMA;
-    static final List<String> DOMAIN_TABLES = List.of("rule_set", "config_validation_result", "config_validation_rule_result", "configuration_risk_score");
+    static final List<String> DOMAIN_TABLES = List.of("rule_set", "config_validation_result", "config_validation_rule_result", "configuration_risk_score",
+            "configuration_snapshot");
 
     static BootstrappedPostgres pg;
     static HikariDataSource dataSource;
@@ -120,6 +121,8 @@ class ConfigurationSchemaTest {
         UUID result = result(tenant, "v1");
         ruleResult(tenant, result, "HW-001", "hardware-revision-compatibility", "fail");
         score(tenant, result, "42.5", "0.8", "[{\"type\": \"rule-result\", \"id\": \"r-1\"}]");
+        inTenant(tenant, "INSERT INTO " + SCHEMA + ".configuration_snapshot (tenant_id, canonical_id, entity_version, vehicle_canonical_id, region, "
+                + "artifact_ids) VALUES (?, ?, 1, ?, 'FIC-EU', ?::jsonb)", tenant, UUID.randomUUID(), UUID.randomUUID(), "[\"" + UUID.randomUUID() + "\"]");
         return result;
     }
 
@@ -129,7 +132,7 @@ class ConfigurationSchemaTest {
     void flywayAppliedEveryMigrationAsTheContextRoleAndASecondRunChangesNothing() throws SQLException {
         Flyway flyway = new ConfigurationAssurancePersistence().configurationFlyway(dataSource);
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         try (Connection c = connect(); PreparedStatement s = c.prepareStatement("SELECT c.relname, pg_get_userbyid(c.relowner) FROM pg_class c "
                 + "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relname = ANY (?)")) {

@@ -29,7 +29,7 @@ class HealthSmokeTest {
 
     static final String SCHEMA = "configuration";
     static final List<String> BASELINE_TABLES = List.of("outbox", "inbox_event", "rule_set", "config_validation_result",
-            "config_validation_rule_result", "configuration_risk_score");
+            "config_validation_rule_result", "configuration_risk_score", "configuration_snapshot");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {

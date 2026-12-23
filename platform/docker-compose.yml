@@ -597,6 +597,10 @@ services:
       AUTORELIANCE_INTEGRATION_TENANTS: *seed-tenant-ids
       # Task 9.4: the outbox relay of integration-intelligence publishes as the integration_relay role.
       AUTORELIANCE_DB_INTEGRATION_RELAY_PASSWORD: ${PG_INTEGRATION_RELAY_PASSWORD:?}
+      # Task 10.2: the Config_Rule_Engine consumers of configuration-assurance (groups configuration-assurance-identity and
+      # configuration-assurance-impact) and their authorized tenants; its outbox relay publishes as the configuration_relay role.
+      AUTORELIANCE_CONFIGURATION_TENANTS: *seed-tenant-ids
+      AUTORELIANCE_DB_CONFIGURATION_RELAY_PASSWORD: ${PG_CONFIGURATION_RELAY_PASSWORD:?}
       # Task 9.4 follow-up: the deployable's own Vault token (policy integration-config: the Internal_Principal public keys only).
       VAULT_ADDR: http://vault:8200
       AUTORELIANCE_VAULT_AUTH_FILE: /vault-token/integration-config

@@ -292,6 +292,12 @@ class Services(unittest.TestCase):
         self.assertNotIn("transit/sign", policy)
         self.assertNotRegex(policy, r"create|update|delete|list|sudo")
         self.assertIn('> "$SERVICE_AUTH_DIR/integration-config.tmp"', VAULT_INIT.read_text(encoding="utf-8"))
+    def test_integration_config_runs_the_config_rule_engine_consumers_and_relay(self):
+        # Task 10.2: configuration-assurance consumes for the seed tenants and relays as configuration_relay; it binds no Neo4j setting.
+        block = self.svc["integration-config"]
+        self.assertIn("AUTORELIANCE_CONFIGURATION_TENANTS: *seed-tenant-ids\n", block)
+        self.assertIn("AUTORELIANCE_DB_CONFIGURATION_RELAY_PASSWORD: ${PG_CONFIGURATION_RELAY_PASSWORD:?}\n", block)
+        self.assertNotRegex(block, r"AUTORELIANCE_NEO4J_CONFIGURATION")
     def test_integration_config_loads_the_fictional_defect_history_from_a_read_only_mount(self):
         # Task 9.9: the Risk_Predictor's FICTIONAL defect history is a dev-only seed: compose mounts it read-only into integration-config
         # and names the file; no other service mounts it, and the file is labelled fictional.
