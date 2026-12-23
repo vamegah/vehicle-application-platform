@@ -93,27 +93,47 @@ public final class DependencyGraphRepository {
         return !graph.write(cypher(tenant).mergeRelationship(fromLabel, key(from), type, toLabel, key(to), Map.of())).isEmpty();
     }
 
-    /** One relationship reached from a start node: its type, whether it starts at the start node, and the node at its other end. */
-    public record Hop(UUID from, String type, boolean outgoing, GraphNode to) {
+    /**
+     * One relationship reached from a start node: its type, whether it starts at the start node, and the other end's entity label (null when
+     * it has none of the vocabulary's labels) and Canonical_ID.
+     */
+    public record Hop(UUID from, String type, boolean outgoing, String toLabel, UUID to) {
     }
 
     /**
      * Every relationship of {@code types}, in either direction, from the nodes of {@code fromLabel} named in {@code from} to nodes of this
-     * tenant (task 9.4, one level of the Impact_Analyzer's traversal). Throws when a read reaches {@code limit} rows, so a level is never cut
-     * short silently; the caller passes smaller batches.
+     * tenant (task 9.4, one level of the Impact_Analyzer's traversal). A read that reaches {@code limit} rows may be cut short, so it is
+     * never used: the start nodes are split in half and each half read again (task 9.8), down to one node. Throws only when a single node
+     * has {@code limit} relationships or more, so a level is never cut short silently.
      */
     public List<Hop> expand(UUID tenant, String fromLabel, List<UUID> from, Set<String> types, int limit) {
+        List<Hop> out = new java.util.ArrayList<>();
+        expandInto(tenant, fromLabel, from, types, limit, out);
+        return out;
+    }
+
+    private void expandInto(UUID tenant, String fromLabel, List<UUID> from, Set<String> types, int limit, List<Hop> out) {
         List<String> ids = from.stream().map(UUID::toString).toList();
         List<Record> rows = graph.read(cypher(tenant).expand(fromLabel, DependencyGraph.CANONICAL_ID, ids, types, limit));
         if (rows.size() >= limit) {
-            throw new IllegalStateException("a traversal level from " + from.size() + " " + fromLabel + " nodes reached the read limit of " + limit);
+            if (from.size() == 1) {
+                throw new IllegalStateException("one " + fromLabel + " node has " + limit + " or more relationships, the read limit");
+            }
+            int half = from.size() / 2;
+            expandInto(tenant, fromLabel, from.subList(0, half), types, limit, out);
+            expandInto(tenant, fromLabel, from.subList(half, from.size()), types, limit, out);
+            return;
         }
-        List<Hop> out = new java.util.ArrayList<>(rows.size());
         for (Record row : rows) {
-            out.add(new Hop(UUID.fromString(row.get("from").asString()), row.get("type").asString(), row.get("outgoing").asBoolean(),
-                    node(row.get("node").asNode())));
+            String label = null;
+            for (Object l : row.get("labels").asList()) {
+                if (DependencyGraph.LABELS.contains(String.valueOf(l))) {
+                    label = String.valueOf(l);
+                }
+            }
+            out.add(new Hop(UUID.fromString(row.get("from").asString()), row.get("type").asString(), row.get("outgoing").asBoolean(), label,
+                    UUID.fromString(row.get("key").asString())));
         }
-        return out;
     }
 
     /** The nodes reached from one node over {@code types} within {@code maxDepth} hops, each with its fewest hops. */

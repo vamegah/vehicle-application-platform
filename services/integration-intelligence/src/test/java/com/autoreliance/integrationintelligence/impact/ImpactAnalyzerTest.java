@@ -190,6 +190,19 @@ class ImpactAnalyzerTest {
     }
 
     @Test
+    void aReadThatReachesTheLimitIsSplitAndLosesNoRows() {
+        UUID t = tenantWithGraph();
+        List<UUID> start = List.of(FW1, FW2, FW3);
+        java.util.Set<String> types = DependencyGraph.RELATIONSHIP_TYPES;
+        List<DependencyGraphRepository.Hop> all = graph.expand(t, DependencyGraph.FIRMWARE_VERSION, start, types, 1000);
+        assertThat(all).hasSize(7);
+        List<DependencyGraphRepository.Hop> split = graph.expand(t, DependencyGraph.FIRMWARE_VERSION, start, types, 4);
+        assertThat(split).as("three firmware versions with 7 relationships, read with a limit of 4").containsExactlyInAnyOrderElementsOf(all);
+        assertThatThrownBy(() -> graph.expand(t, DependencyGraph.FIRMWARE_VERSION, List.of(FW1), types, 3))
+                .as("one node with 3 relationships at a limit of 3").isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void theMaximumDepthIsBounded() {
         assertThatThrownBy(() -> new ImpactAnalyzer(graph, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ImpactAnalyzer(graph, ImpactAnalyzer.MAX_DEPTH_LIMIT + 1)).isInstanceOf(IllegalArgumentException.class);
