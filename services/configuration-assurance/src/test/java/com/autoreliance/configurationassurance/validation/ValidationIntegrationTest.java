@@ -48,6 +48,7 @@ class ValidationIntegrationTest {
     static final String SCHEMA = ConfigurationAssurancePersistence.SCHEMA;
     static final JsonMapper JSON = JsonMapper.builder().build();
     static final Instant AT = Instant.parse("2026-12-24T09:00:00.000Z");
+    static final java.util.concurrent.atomic.AtomicLong TICKS = new java.util.concurrent.atomic.AtomicLong();
     static final TraceContext TRACE = new TraceContext("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", null);
 
     static BootstrappedPostgres pg;
@@ -99,7 +100,9 @@ class ValidationIntegrationTest {
     }
 
     SnapshotValidator validator(GraphFactsClient client) {
-        return new SnapshotValidator(client, t -> disabled.getOrDefault(t, Set.of()), () -> AT);
+        // One second later per validation, so ORDER BY created_at follows the order of the validations (a fixed instant ties them and
+        // leaves the order to the random ids).
+        return new SnapshotValidator(client, t -> disabled.getOrDefault(t, Set.of()), () -> AT.plusSeconds(TICKS.getAndIncrement()));
     }
 
     // ------------------------------------------------------------------ the tests
